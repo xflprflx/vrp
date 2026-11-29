@@ -1,0 +1,39 @@
+# Ambiente virtual Python
+venv/
+.venv/
+env/
+ENV/
+
+# Cache e arquivos compilados do Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Banco de dados SQLite local e arquivos temporários de escrita
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Arquivos exportados e logs
+*.csv
+*.log
+
+# Variáveis de ambiente e segredos locais
+.env
+.env.local
+
+# IDEs e editores
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Arquivos do sistema operacional (Windows / macOS)
+Thumbs.db
+desktop.ini
+.DS_Store

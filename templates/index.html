@@ -1,0 +1,1464 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VRP Web Solver v3.8</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    .leaflet-tooltip.vrp-label {
+      background: rgba(15, 23, 42, 0.88);
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
+  <!-- HEADER / RIBBON -->
+  <header class="bg-slate-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-3 shadow">
+    <div>
+      <h1 id="t-app-title" class="text-lg font-bold tracking-tight">VRP Web Solver v3.8</h1>
+      <p id="t-subtitle" class="text-xs text-slate-400">Migração completa do VRP Spreadsheet Solver (Python + SQLite + LNS)</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <select id="lang-select" onchange="changeLanguage(this.value)" class="bg-slate-800 border border-slate-700 text-xs rounded px-2 py-1.5">
+        <option value="Português">Português</option>
+        <option value="English">English</option>
+        <option value="Español">Español</option>
+      </select>
+      <button onclick="openSolveModal('internal')" id="btn-ribbon-solve" class="bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold px-3 py-1.5 rounded shadow">
+        6.1 Executar Solver LNS
+      </button>
+      <button onclick="runFeasibility()" id="btn-ribbon-feas" class="bg-sky-600 hover:bg-sky-500 text-xs font-semibold px-3 py-1.5 rounded shadow">
+        6.2 Verificar Viabilidade
+      </button>
+      <button onclick="openSolveModal('external')" id="btn-ribbon-ext" class="bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold px-3 py-1.5 rounded shadow">
+        6.3 Solver Externo
+      </button>
+      <button onclick="resetWorkbook(true)" id="btn-ribbon-reset" class="bg-rose-700 hover:bg-rose-600 text-xs font-semibold px-3 py-1.5 rounded shadow">
+        0. Resetar (Exemplo)
+      </button>
+    </div>
+  </header>
+
+  <!-- WARNING & PROGRESS BAR -->
+  <div id="dirty-banner" class="hidden bg-amber-100 border-b border-amber-300 text-amber-900 text-xs px-6 py-2 flex items-center justify-between">
+    <span id="dirty-text">Aviso: os dados foram alterados desde o último cálculo.</span>
+    <div class="flex gap-2">
+      <button onclick="populateDistances()" class="underline font-semibold">Recalcular Distâncias</button>
+      <button onclick="openSolveModal('internal')" class="underline font-semibold">Reexecutar Solver</button>
+    </div>
+  </div>
+  <div id="progress-bar-wrap" class="hidden bg-slate-800 text-white text-xs px-6 py-2 flex items-center gap-4">
+    <span id="progress-label" class="font-semibold">Executando LNS...</span>
+    <div class="flex-1 bg-slate-700 h-2 rounded overflow-hidden">
+      <div id="progress-fill" class="bg-emerald-400 h-2 transition-all duration-300" style="width: 10%"></div>
+    </div>
+    <span id="progress-stats" class="font-mono"></span>
+  </div>
+
+  <!-- NAVIGATION TABS -->
+  <nav class="bg-white border-b px-5 flex flex-wrap gap-1 text-xs font-semibold">
+    <button onclick="showTab('console')" class="tab-btn px-3 py-3 border-b-2 border-slate-900 text-slate-900" data-tab="console">0. Console</button>
+    <button onclick="showTab('locations')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="locations">1. Locais</button>
+    <button onclick="showTab('distances')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="distances">2. Distâncias</button>
+    <button onclick="showTab('vehicles')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="vehicles">3. Veículos</button>
+    <button onclick="showTab('compat')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="compat">3.1 Compatibilidade</button>
+    <button onclick="showTab('solution')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="solution">4. Solução</button>
+    <button onclick="showTab('viz')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="viz">5. Visualização</button>
+    <button onclick="showTab('solver')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="solver">6. Solver</button>
+    <button onclick="showTab('info')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="info">Info</button>
+  </nav>
+
+  <main class="max-w-7xl w-full mx-auto p-5 flex-1">
+    <!-- ==================== 0. CONSOLE ==================== -->
+    <section id="tab-console" class="tab-panel space-y-4">
+      <div class="bg-white p-5 rounded shadow space-y-5">
+        <div class="flex items-center justify-between border-b pb-3">
+          <div>
+            <h2 class="text-base font-bold">VRP Solver Console (Parâmetros Globais)</h2>
+            <p class="text-xs text-slate-500">Todos os parâmetros da aba "VRP Solver Console" + escolha da Função Objetivo.</p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="resetWorkbook(false)" class="border border-rose-300 text-rose-700 hover:bg-rose-50 px-3 py-1.5 rounded text-xs font-semibold">Limpar Tudo (Vazio)</button>
+            <button onclick="saveConsoleSettings()" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded text-xs font-semibold">Salvar Parâmetros</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <!-- Distâncias -->
+          <div class="border rounded p-3 space-y-2.5 bg-slate-50">
+            <h3 class="font-bold text-slate-700 uppercase">2. Distâncias & GIS</h3>
+            <div>
+              <label class="block font-semibold mb-1">Método de Cálculo de Distância</label>
+              <select id="cfg-distance_method" class="w-full border rounded px-2 py-1.5 bg-white">
+                <option value="Manual entry">Entrada manual (Manual entry)</option>
+                <option value="Euclidian distances">Distâncias Euclidianas</option>
+                <option value="Rounded Euclidian distances">Distâncias Euclidianas Arredondadas</option>
+                <option value="Rectilinear (Manhattan) distances">Distâncias Retilíneas (Manhattan)</option>
+                <option value="Bird flight distances (km)">Voo de pássaro / Haversine (km)</option>
+                <option value="Bird flight distances (miles)">Voo de pássaro / Haversine (milhas)</option>
+                <option value="OSRM driving distances (km)">OSRM Rotas Reais (km - gratuito)</option>
+                <option value="OSRM driving distances (miles)">OSRM Rotas Reais (milhas - gratuito)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Método de Cálculo de Duração</label>
+              <select id="cfg-duration_method" class="w-full border rounded px-2 py-1.5 bg-white">
+                <option value="Manual entry">Entrada manual</option>
+                <option value="Average vehicle speed">Velocidade média do veículo</option>
+                <option value="OSRM driving durations">OSRM Duração Real de Condução</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold mb-1">Modo de Viagem</label>
+                <select id="cfg-travel_mode" class="w-full border rounded px-2 py-1.5 bg-white">
+                  <option value="Driving">Driving (Carro)</option>
+                  <option value="Truck">Truck (Caminhão)</option>
+                  <option value="Walking">Walking (A pé)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold mb-1">Tipo de Rota</label>
+                <select id="cfg-route_type" class="w-full border rounded px-2 py-1.5 bg-white">
+                  <option value="Fastest">Fastest</option>
+                  <option value="Shortest">Shortest</option>
+                  <option value="Fastest - Real Time Traffic">Fastest - Real Time</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold mb-1">Velocidade Média (km/h ou mph)</label>
+                <input id="cfg-avg_speed" type="number" step="any" class="w-full border rounded px-2 py-1.5 bg-white" />
+              </div>
+              <div>
+                <label class="block font-semibold mb-1">Nível Detalhe Rota [0-10]</label>
+                <input id="cfg-route_detail_level" type="number" min="0" max="10" class="w-full border rounded px-2 py-1.5 bg-white" />
+              </div>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Chave API GIS / Bing (Opcional)</label>
+              <input id="cfg-gis_api_key" type="text" placeholder="Opcional (OSRM/Nominatim já funcionam sem chave)" class="w-full border rounded px-2 py-1.5 bg-white" />
+            </div>
+          </div>
+
+          <!-- Regras da Solução e Objetivo -->
+          <div class="border rounded p-3 space-y-2.5 bg-slate-50">
+            <h3 class="font-bold text-slate-700 uppercase">4. Objetivo & Regras de Solução</h3>
+            <div class="bg-emerald-50 border border-emerald-200 rounded p-2.5 space-y-1">
+              <label class="block font-bold text-emerald-900">Objetivo da Otimização</label>
+              <select id="cfg-objective" onchange="updateConsoleObjDesc()" class="w-full border border-emerald-300 rounded px-2 py-1.5 bg-white font-semibold"></select>
+              <p id="cfg-objective-desc" class="text-[11px] text-emerald-800"></p>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Os veículos retornam ao(s) depósito(s)?</label>
+              <select id="cfg-return_to_depot" class="w-full border rounded px-2 py-1.5 bg-white">
+                <option value="No">Não (Open VRP)</option>
+                <option value="Yes - only once at the end">Sim - apenas uma vez no final (Closed VRP)</option>
+                <option value="Yes - may do so multiple times">Sim - pode retornar várias vezes (Multi-Trip)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Tipo de Janela de Tempo (Time Window)</label>
+              <select id="cfg-time_window_type" class="w-full border rounded px-2 py-1.5 bg-white">
+                <option value="Hard">Hard (Rígida - atraso inviabiliza)</option>
+                <option value="Soft">Soft (Suave - atraso penaliza objetivo)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Backhauls? (Entregas antes de Coletas)</label>
+              <select id="cfg-backhauls" class="w-full border rounded px-2 py-1.5 bg-white">
+                <option value="No">Não (Coleta e Entrega Simultânea)</option>
+                <option value="Yes">Sim (Todas entregas antes das coletas)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Visualização e Solver -->
+          <div class="border rounded p-3 space-y-2.5 bg-slate-50">
+            <h3 class="font-bold text-slate-700 uppercase">5. Visualização & 6. Solver</h3>
+            <div>
+              <label class="block font-semibold mb-1">Fundo da Visualização</label>
+              <select id="cfg-viz_background" class="w-full border rounded px-2 py-1.5 bg-white">
+                <option value="Map">Mapa (OpenStreetMap / Leaflet)</option>
+                <option value="Blank">Em branco (Plano Cartesiano X/Y)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Rótulos dos Locais no Mapa</label>
+              <select id="cfg-location_labels" class="w-full border rounded px-2 py-1.5 bg-white">
+                <option value="Blank">Em branco</option>
+                <option value="Location IDs">IDs de localização</option>
+                <option value="Location names">Nomes de localização</option>
+                <option value="(Time window start;Time window end)">(Início TW; Fim TW)</option>
+                <option value="Service time">Tempo de serviço</option>
+                <option value="Pickup amount">Valor de coleta</option>
+                <option value="Delivery amount">Valor de entrega</option>
+                <option value="(Pickup amount; Delivery amount)">(Coleta; Entrega)</option>
+                <option value="Profit">Lucro</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold mb-1">Warm Start?</label>
+                <select id="cfg-warm_start" class="w-full border rounded px-2 py-1.5 bg-white">
+                  <option value="Yes">Sim</option>
+                  <option value="No">Não</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold mb-1">Mostrar Progresso?</label>
+                <select id="cfg-show_progress" class="w-full border rounded px-2 py-1.5 bg-white">
+                  <option value="Yes">Sim</option>
+                  <option value="No">Não</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Limite de Tempo de CPU (segundos)</label>
+              <input id="cfg-cpu_time_limit" type="number" min="1" max="600" class="w-full border rounded px-2 py-1.5 bg-white" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 1. LOCATIONS ==================== -->
+    <section id="tab-locations" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded shadow space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+          <h2 class="text-sm font-bold">1. Cadastro de Depósitos e Clientes</h2>
+          <div class="flex gap-2">
+            <button onclick="geocodeLocations()" class="bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 rounded text-xs font-semibold">1.2 Geocodificar Endereços</button>
+            <button onclick="sortLocationsAlpha()" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded text-xs font-semibold">1.3 Ordenar Alfabeticamente</button>
+          </div>
+        </div>
+
+        <form id="loc-form" onsubmit="saveLocation(event)" class="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-xs items-end">
+          <input type="hidden" id="loc-id" />
+          <div class="col-span-2">
+            <label class="block font-semibold mb-1">Nome</label>
+            <input id="loc-name" required class="w-full border rounded px-2 py-1.5" placeholder="Ex: Cliente 09" />
+          </div>
+          <div class="col-span-2">
+            <label class="block font-semibold mb-1">Endereço (p/ Geocoding)</label>
+            <input id="loc-address" class="w-full border rounded px-2 py-1.5" placeholder="Rua, Cidade, Estado" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Latitude (y)</label>
+            <input id="loc-lat" type="number" step="any" required class="w-full border rounded px-2 py-1.5" value="-30.03" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Longitude (x)</label>
+            <input id="loc-lng" type="number" step="any" required class="w-full border rounded px-2 py-1.5" value="-51.21" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">TW Início (HH:MM)</label>
+            <input id="loc-tw-start" type="time" value="08:00" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">TW Fim (HH:MM)</label>
+            <input id="loc-tw-end" type="time" value="18:00" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Serviço (min)</label>
+            <input id="loc-service" type="number" value="10" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Entrega (Delivery)</label>
+            <input id="loc-delivery" type="number" step="any" value="10" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Coleta (Pickup)</label>
+            <input id="loc-pickup" type="number" step="any" value="0" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Lucro (Profit R$)</label>
+            <input id="loc-profit" type="number" step="any" value="100" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div class="col-span-2">
+            <label class="block font-semibold mb-1">Regra de Visita</label>
+            <select id="loc-must" class="w-full border rounded px-2 py-1.5">
+              <option value="Must be visited">Must be visited (Obrigatório)</option>
+              <option value="May be visited">May be visited (Opcional / Lucro)</option>
+              <option value="Don't visit">Don't visit (Não visitar)</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2 col-span-2">
+            <label class="flex items-center gap-1.5 font-semibold">
+              <input id="loc-depot" type="checkbox" /> É Depósito
+            </label>
+            <button type="submit" class="ml-auto bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded font-semibold">Salvar Local</button>
+            <button type="button" onclick="clearLocForm()" class="border px-3 py-1.5 rounded">Limpar</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded shadow overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 border-b uppercase text-slate-500">
+            <tr>
+              <th class="p-2.5">ID</th>
+              <th class="p-2.5">Nome / Endereço</th>
+              <th class="p-2.5">Tipo</th>
+              <th class="p-2.5">Lat / Lon</th>
+              <th class="p-2.5">Janela (TW)</th>
+              <th class="p-2.5">Serv.</th>
+              <th class="p-2.5">Entrega</th>
+              <th class="p-2.5">Coleta</th>
+              <th class="p-2.5">Lucro</th>
+              <th class="p-2.5">Visita</th>
+              <th class="p-2.5 text-right">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="locations-tbody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== 2. DISTANCES ==================== -->
+    <section id="tab-distances" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded shadow flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-bold">2. Matriz de Distâncias e Durações (Editável)</h2>
+          <p class="text-xs text-slate-500">Altere qualquer valor manualmente ou clique em Calcular para gerar conforme o Console.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="dist-filter-origin" onchange="renderDistancesTable()" class="border rounded px-2 py-1.5 text-xs"></select>
+          <button onclick="populateDistances()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-1.5 rounded text-xs font-semibold">
+            2.2 Calcular Distâncias
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded shadow overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 border-b uppercase text-slate-500">
+            <tr>
+              <th class="p-2.5">De (Origem)</th>
+              <th class="p-2.5">Para (Destino)</th>
+              <th class="p-2.5">Distância</th>
+              <th class="p-2.5">Duração (min)</th>
+              <th class="p-2.5 text-right">Salvar</th>
+            </tr>
+          </thead>
+          <tbody id="distances-tbody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== 3. VEHICLES ==================== -->
+    <section id="tab-vehicles" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded shadow space-y-3">
+        <h2 class="text-sm font-bold border-b pb-2">3. Tipos de Veículos e Frota Heterogênea</h2>
+        <form id="veh-form" onsubmit="saveVehicle(event)" class="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-xs items-end">
+          <input type="hidden" id="veh-id" />
+          <div class="col-span-2">
+            <label class="block font-semibold mb-1">Tipo de Veículo</label>
+            <input id="veh-name" required class="w-full border rounded px-2 py-1.5" placeholder="Ex: Caminhão Toco" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Capacidade</label>
+            <input id="veh-cap" type="number" step="any" required value="60" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Qtd. Veículos</label>
+            <input id="veh-num" type="number" min="1" required value="2" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Custo Fixo (R$)</label>
+            <input id="veh-fixed" type="number" step="any" value="50" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Custo / Dist.</label>
+            <input id="veh-cost-dist" type="number" step="any" value="2.5" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Mult. Duração</label>
+            <input id="veh-dur-mult" type="number" step="any" value="1.0" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Lim. Distância</label>
+            <input id="veh-dist-lim" type="number" step="any" value="300" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Início Jornada</label>
+            <input id="veh-work-start" type="time" value="08:00" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Lim. Condução (min)</label>
+            <input id="veh-drv-lim" type="number" value="360" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Lim. Jornada (min)</label>
+            <input id="veh-wrk-lim" type="number" value="480" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Depósito Inicial</label>
+            <select id="veh-start-depot" class="w-full border rounded px-2 py-1.5"></select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Depósito Retorno</label>
+            <select id="veh-return-depot" class="w-full border rounded px-2 py-1.5"></select>
+          </div>
+          <div class="col-span-2 flex gap-2">
+            <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded font-semibold">Salvar Veículo</button>
+            <button type="button" onclick="clearVehForm()" class="border px-3 py-1.5 rounded">Limpar</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded shadow overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 border-b uppercase text-slate-500">
+            <tr>
+              <th class="p-2.5">Tipo</th>
+              <th class="p-2.5">Qtd</th>
+              <th class="p-2.5">Cap.</th>
+              <th class="p-2.5">Fixo / Unit.</th>
+              <th class="p-2.5">Mult. Dur.</th>
+              <th class="p-2.5">Lim. Dist.</th>
+              <th class="p-2.5">Início / Cond. / Jorn.</th>
+              <th class="p-2.5">Depósitos (Início → Fim)</th>
+              <th class="p-2.5 text-right">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="vehicles-tbody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== 3.1 COMPATIBILITY ==================== -->
+    <section id="tab-compat" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded shadow flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold">3.1 Matriz de Compatibilidade (Local × Tipo de Veículo)</h2>
+          <p class="text-xs text-slate-500">Clique nas células para alternar entre Compatível e Incompatível.</p>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="bulkCompat(true)" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-semibold">Todos Compatíveis</button>
+          <button onclick="bulkCompat(false)" class="bg-rose-600 text-white px-3 py-1.5 rounded text-xs font-semibold">Todos Incompatíveis</button>
+        </div>
+      </div>
+      <div class="bg-white rounded shadow overflow-x-auto p-4">
+        <table id="compat-table" class="w-full text-xs text-center border-collapse"></table>
+      </div>
+    </section>
+
+    <!-- ==================== 4. SOLUTION ==================== -->
+    <section id="tab-solution" class="tab-panel hidden space-y-4">
+      <div id="solution-kpis" class="grid grid-cols-2 md:grid-cols-6 gap-3"></div>
+      <div id="feasibility-box" class="hidden p-4 rounded shadow text-xs"></div>
+
+      <div class="bg-white p-4 rounded shadow flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs">
+          <span class="font-bold">Edição Manual & Exportação:</span>
+          <span class="text-slate-500">Edite os IDs de parada de qualquer veículo abaixo para testar cenários manuais ou usar como Warm Start.</span>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="saveManualSolution()" class="bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 rounded text-xs font-semibold">Recalcular & Validar Edição Manual</button>
+          <a href="/api/export/solution.csv" class="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded text-xs font-semibold">Exportar CSV (Excel)</a>
+        </div>
+      </div>
+
+      <div id="solution-routes-container" class="space-y-4"></div>
+
+      <div class="bg-white p-4 rounded shadow">
+        <h3 class="text-xs font-bold uppercase text-slate-500 mb-2">Histórico de Soluções (SQLite)</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-50 border-b text-slate-500">
+              <tr>
+                <th class="p-2">ID</th>
+                <th class="p-2">Data/Hora</th>
+                <th class="p-2">Objetivo</th>
+                <th class="p-2">Valor Obj.</th>
+                <th class="p-2">Motor / It.</th>
+                <th class="p-2">Viável?</th>
+                <th class="p-2">Dist.</th>
+                <th class="p-2">Custo</th>
+                <th class="p-2">Jornada</th>
+                <th class="p-2">Veíc.</th>
+                <th class="p-2 text-right">Carregar</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. VISUALIZATION ==================== -->
+    <section id="tab-viz" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded shadow flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <label class="font-semibold mr-1">Veículo:</label>
+            <select id="viz-route-filter" onchange="renderVisualization()" class="border rounded px-2 py-1">
+              <option value="ALL">Todos</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold mr-1">Fundo:</label>
+            <select id="viz-bg-quick" onchange="quickUpdateViz()" class="border rounded px-2 py-1">
+              <option value="Map">Mapa (OSM)</option>
+              <option value="Blank">Em branco (X/Y)</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold mr-1">Rótulos:</label>
+            <select id="viz-label-quick" onchange="quickUpdateViz()" class="border rounded px-2 py-1">
+              <option value="Blank">Em branco</option>
+              <option value="Location IDs">IDs</option>
+              <option value="Location names">Nomes</option>
+              <option value="(Time window start;Time window end)">Janela (TW)</option>
+              <option value="Service time">Tempo Serviço</option>
+              <option value="Pickup amount">Coleta</option>
+              <option value="Delivery amount">Entrega</option>
+              <option value="(Pickup amount; Delivery amount)">(Coleta; Entrega)</option>
+              <option value="Profit">Lucro</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="startAnimation()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded font-semibold">5.2 Animar Rotas</button>
+          <button onclick="stopAnimation()" class="bg-slate-600 hover:bg-slate-500 text-white px-3 py-1.5 rounded font-semibold">Pausar</button>
+          <span id="anim-clock" class="font-mono bg-slate-100 border px-2 py-1 rounded">08:00</span>
+        </div>
+      </div>
+
+      <div id="map-container" class="h-[520px] w-full rounded shadow border bg-white relative">
+        <div id="map" class="h-full w-full"></div>
+        <svg id="blank-canvas" class="hidden h-full w-full bg-white"></svg>
+      </div>
+    </section>
+
+    <!-- ==================== 6. SOLVER ==================== -->
+    <section id="tab-solver" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-5 rounded shadow space-y-4">
+        <h2 class="text-sm font-bold border-b pb-2">6. Painel de Controle do Solver</h2>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div class="border rounded p-4 space-y-2">
+            <h3 class="font-bold text-emerald-700">6.1 Solver Interno (LNS)</h3>
+            <p class="text-slate-600">Meta-heurística Large Neighborhood Search com 7 funções objetivo selecionáveis, Destroy (Random, Worst, Shaw), Repair (Multi-Trip) e busca local 2-Opt.</p>
+            <button onclick="openSolveModal('internal')" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded font-semibold">Escolher Objetivo & Executar LNS</button>
+          </div>
+          <div class="border rounded p-4 space-y-2">
+            <h3 class="font-bold text-sky-700">6.2 Verificação de Viabilidade</h3>
+            <p class="text-slate-600">Audita todos os dados de entrada e todas as restrições da solução atual: capacidade, coleta/entrega simultânea, backhauls, janelas de tempo, compatibilidade, distância, condução e jornada.</p>
+            <button onclick="runFeasibility()" class="w-full bg-sky-600 hover:bg-sky-500 text-white py-2 rounded font-semibold">Verificar Viabilidade</button>
+          </div>
+          <div class="border rounded p-4 space-y-2">
+            <h3 class="font-bold text-indigo-700">6.3 Solver Externo</h3>
+            <p class="text-slate-600">Aciona o gancho modular <code>external_solver.py</code> (pronto para Google OR-Tools / PyVRP) respeitando o objetivo selecionado, com fallback seguro para o LNS interno.</p>
+            <button onclick="openSolveModal('external')" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-2 rounded font-semibold">Escolher Objetivo & Executar Externo</button>
+          </div>
+        </div>
+        <pre id="solver-log" class="bg-slate-900 text-emerald-300 text-xs p-4 rounded font-mono h-48 overflow-y-auto">Pronto para executar.</pre>
+      </div>
+    </section>
+
+    <!-- ==================== INFO ==================== -->
+    <section id="tab-info" class="tab-panel hidden">
+      <div class="bg-white p-6 rounded shadow space-y-3 text-xs leading-relaxed">
+        <h2 class="text-base font-bold">Sobre o VRP Web Solver v3.8</h2>
+        <p>Esta aplicação web local em <b>Python (Flask) + HTML/Tailwind + SQLite + Leaflet</b> migra todas as funcionalidades do <b>VRP Spreadsheet Solver v3.8</b> e adiciona seleção explícita de <b>7 funções objetivo</b>.</p>
+        <ul class="list-disc pl-5 space-y-1 text-slate-700">
+          <li><b>Funções Objetivo Selecionáveis:</b> Maximizar Lucro Líquido, Minimizar Custo Total, Minimizar Distância Total, Minimizar Tempo de Condução, Minimizar Tempo de Jornada Total, Minimizar Número de Veículos e Minimizar Maior Rota (Balanceamento / Makespan).</li>
+          <li><b>0. Console & Multilíngue:</b> 8 métodos de distância, 3 de duração, retorno ao depósito (Open, Closed, Multi-Trip), janelas de tempo (Hard/Soft), Backhauls, Warm Start e limite de CPU.</li>
+          <li><b>1. Locais:</b> Múltiplos depósitos e clientes com janelas de tempo, tempo de serviço, coleta, entrega, lucro, obrigatoriedade de visita, geocodificação Nominatim (OSM) e ordenação alfabética.</li>
+          <li><b>2. Distâncias:</b> Matriz completa no SQLite com rotas viárias reais via OSRM (gratuito) e edição manual célula a célula.</li>
+          <li><b>3. Veículos & 3.1 Compatibilidade:</b> Frota heterogênea com custos fixos/variáveis, multiplicador de duração, limites de distância/condução/jornada, depósitos de início/retorno independentes e matriz de compatibilidade.</li>
+          <li><b>4. Solução, 5. Visualização & 6. Solver:</b> LNS completo, auditoria de viabilidade, edição manual de rotas, histórico comparativo por objetivo no SQLite, exportação CSV, mapa OSM / plano X-Y e animação temporal.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL DE ESCOLHA DE OBJETIVO ==================== -->
+  <div id="solve-modal" class="hidden fixed inset-0 z-[2000] bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg shadow-xl max-w-lg w-full overflow-hidden">
+      <div class="bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
+        <h3 id="modal-title" class="text-sm font-bold">Qual é o objetivo da otimização?</h3>
+        <button onclick="closeSolveModal()" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <div class="p-5 space-y-4 text-xs">
+        <p class="text-slate-600">Escolha o critério principal que o algoritmo LNS deve otimizar nesta execução:</p>
+        <div id="modal-objectives-list" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+
+        <div class="grid grid-cols-2 gap-3 pt-2 border-t">
+          <div>
+            <label class="block font-semibold mb-1">Tempo limite de CPU (seg)</label>
+            <input id="modal-cpu-limit" type="number" min="1" max="600" class="w-full border rounded px-2.5 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Warm Start (partir da solução atual)?</label>
+            <select id="modal-warm-start" class="w-full border rounded px-2.5 py-1.5">
+              <option value="No">Não (iniciar do zero — recomendado ao trocar objetivo)</option>
+              <option value="Yes">Sim (refinar solução atual)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="bg-slate-50 px-5 py-3 border-t flex justify-end gap-2 text-xs">
+        <button onclick="closeSolveModal()" class="border px-4 py-2 rounded font-semibold hover:bg-slate-100">Cancelar</button>
+        <button onclick="confirmAndRunSolver()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2 rounded font-semibold shadow">
+          Iniciar Otimização
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let STATE = {
+      settings: {},
+      locations: [],
+      distances: [],
+      vehicle_types: [],
+      compatibility: [],
+      latest_solution: null,
+      history: [],
+      translations: {},
+      objectives: {}
+    };
+
+    let pendingSolveMode = "internal";
+    let map = null;
+    let mapLayer = null;
+    let animLayer = null;
+    let animTimer = null;
+    const COLORS = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#db2777", "#65a30d"];
+
+    function minsToHHMM(mins) {
+      const total = Math.max(0, Math.round(mins || 0));
+      const h = String(Math.floor(total / 60)).padStart(2, "0");
+      const m = String(total % 60).padStart(2, "0");
+      return `${h}:${m}`;
+    }
+
+    function hhmmToMins(str) {
+      if (!str) return 480;
+      const [h, m] = str.split(":").map(Number);
+      return (h || 0) * 60 + (m || 0);
+    }
+
+    function logMsg(msg) {
+      const el = document.getElementById("solver-log");
+      el.textContent += `\n[${new Date().toLocaleTimeString()}] ${msg}`;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    async function bootstrap() {
+      const res = await fetch("/api/bootstrap");
+      STATE = await res.json();
+      populateObjectiveSelects();
+      applyTranslations();
+      renderConsole();
+      renderLocations();
+      renderDistancesFilter();
+      renderDistancesTable();
+      renderVehicles();
+      renderCompatMatrix();
+      renderSolution(STATE.latest_solution);
+      renderHistory();
+      updateDirtyBanner();
+    }
+
+    function populateObjectiveSelects() {
+      const sel = document.getElementById("cfg-objective");
+      const entries = Object.entries(STATE.objectives || {});
+      sel.innerHTML = entries.map(([key, meta]) =>
+        `<option value="${key}">${meta.label}</option>`
+      ).join("");
+    }
+
+    function updateConsoleObjDesc() {
+      const key = document.getElementById("cfg-objective").value;
+      const meta = (STATE.objectives || {})[key];
+      document.getElementById("cfg-objective-desc").textContent = meta ? meta.description : "";
+    }
+
+    function applyTranslations() {
+      const lang = STATE.settings.language || "Português";
+      document.getElementById("lang-select").value = lang;
+      const t = STATE.translations[lang] || STATE.translations["Português"];
+      if (!t) return;
+      document.getElementById("t-app-title").textContent = t.app_title;
+      document.getElementById("t-subtitle").textContent = t.subtitle;
+      document.getElementById("btn-ribbon-solve").textContent = t.btn_solve;
+      document.getElementById("btn-ribbon-feas").textContent = t.btn_feasibility;
+      document.getElementById("btn-ribbon-ext").textContent = t.btn_external;
+      document.querySelector('[data-tab="console"]').textContent = t.tab_console;
+      document.querySelector('[data-tab="locations"]').textContent = t.tab_locations;
+      document.querySelector('[data-tab="distances"]').textContent = t.tab_distances;
+      document.querySelector('[data-tab="vehicles"]').textContent = t.tab_vehicles;
+      document.querySelector('[data-tab="compat"]').textContent = t.tab_compat;
+      document.querySelector('[data-tab="solution"]').textContent = t.tab_solution;
+      document.querySelector('[data-tab="viz"]').textContent = t.tab_viz;
+      document.querySelector('[data-tab="solver"]').textContent = t.tab_solver;
+      document.querySelector('[data-tab="info"]').textContent = t.tab_info;
+    }
+
+    async function changeLanguage(lang) {
+      await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: lang })
+      });
+      STATE.settings.language = lang;
+      applyTranslations();
+    }
+
+    function updateDirtyBanner() {
+      const banner = document.getElementById("dirty-banner");
+      const text = document.getElementById("dirty-text");
+      if (STATE.settings.distances_dirty === "1") {
+        banner.classList.remove("hidden");
+        text.textContent = "Aviso: locais ou parâmetros de distância foram alterados. Recalcule as distâncias antes de executar o solver.";
+      } else if (STATE.settings.data_dirty === "1") {
+        banner.classList.remove("hidden");
+        text.textContent = "Aviso: os dados foram alterados desde a última execução do solver / verificação de viabilidade.";
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+
+    function showTab(tabName) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+      document.getElementById(`tab-${tabName}`).classList.remove("hidden");
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.classList.toggle("border-slate-900", active);
+        btn.classList.toggle("text-slate-900", active);
+        btn.classList.toggle("border-transparent", !active);
+        btn.classList.toggle("text-slate-500", !active);
+      });
+      if (tabName === "viz") {
+        renderVisualization();
+        if (map) setTimeout(() => map.invalidateSize(), 150);
+      }
+    }
+
+    // ==================== MODAL DE OBJETIVO ====================
+    function openSolveModal(mode) {
+      pendingSolveMode = mode;
+      document.getElementById("modal-title").textContent =
+        mode === "external"
+          ? "6.3 Solver Externo — Escolha o Objetivo"
+          : "6.1 Executar Solver LNS — Escolha o Objetivo";
+
+      const currentObj = STATE.settings.objective || "maximize_net_profit";
+      const listEl = document.getElementById("modal-objectives-list");
+      listEl.innerHTML = Object.entries(STATE.objectives || {}).map(([key, meta]) => `
+        <label class="flex items-start gap-2.5 p-2.5 border rounded cursor-pointer hover:bg-slate-50 ${key === currentObj ? 'border-emerald-500 bg-emerald-50/50' : 'border-slate-200'}">
+          <input type="radio" name="modal-objective" value="${key}" ${key === currentObj ? 'checked' : ''} class="mt-0.5 accent-emerald-600" />
+          <div>
+            <div class="font-bold text-slate-800">${meta.label}</div>
+            <div class="text-[11px] text-slate-500">${meta.description}</div>
+          </div>
+        </label>
+      `).join("");
+
+      document.getElementById("modal-cpu-limit").value = STATE.settings.cpu_time_limit || "15";
+      document.getElementById("modal-warm-start").value = "No";
+      document.getElementById("solve-modal").classList.remove("hidden");
+    }
+
+    function closeSolveModal() {
+      document.getElementById("solve-modal").classList.add("hidden");
+    }
+
+    async function confirmAndRunSolver() {
+      const checked = document.querySelector('input[name="modal-objective"]:checked');
+      const objective = checked ? checked.value : (STATE.settings.objective || "maximize_net_profit");
+      const cpu_time_limit = document.getElementById("modal-cpu-limit").value || "15";
+      const warm_start = document.getElementById("modal-warm-start").value || "No";
+      closeSolveModal();
+      await runSolver(pendingSolveMode, { objective, cpu_time_limit, warm_start });
+    }
+
+    // ==================== 0. CONSOLE ====================
+    function renderConsole() {
+      const keys = [
+        "distance_method", "duration_method", "travel_mode", "route_type",
+        "route_detail_level", "avg_speed", "gis_api_key", "objective", "return_to_depot",
+        "time_window_type", "backhauls", "viz_background", "location_labels",
+        "warm_start", "show_progress", "cpu_time_limit"
+      ];
+      keys.forEach(k => {
+        const el = document.getElementById(`cfg-${k}`);
+        if (el && STATE.settings[k] !== undefined) el.value = STATE.settings[k];
+      });
+      updateConsoleObjDesc();
+      document.getElementById("viz-bg-quick").value = STATE.settings.viz_background || "Map";
+      document.getElementById("viz-label-quick").value = STATE.settings.location_labels || "Location names";
+    }
+
+    async function saveConsoleSettings() {
+      const keys = [
+        "distance_method", "duration_method", "travel_mode", "route_type",
+        "route_detail_level", "avg_speed", "gis_api_key", "objective", "return_to_depot",
+        "time_window_type", "backhauls", "viz_background", "location_labels",
+        "warm_start", "show_progress", "cpu_time_limit"
+      ];
+      const payload = {};
+      keys.forEach(k => payload[k] = document.getElementById(`cfg-${k}`).value);
+      await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      await bootstrap();
+      alert("Parâmetros salvos no SQLite.");
+    }
+
+    async function resetWorkbook(loadSample) {
+      const msg = loadSample
+        ? "Resetar o banco e carregar o cenário completo de exemplo?"
+        : "Apagar TODOS os dados do banco e iniciar em branco?";
+      if (!confirm(msg)) return;
+      await fetch("/api/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ load_sample: loadSample })
+      });
+      await bootstrap();
+    }
+
+    // ==================== 1. LOCATIONS ====================
+    function renderLocations() {
+      const tbody = document.getElementById("locations-tbody");
+      tbody.innerHTML = STATE.locations.map(l => `
+        <tr class="${l.is_depot ? 'bg-amber-50/60' : ''}">
+          <td class="p-2.5 font-mono text-slate-500">${l.id}</td>
+          <td class="p-2.5">
+            <div class="font-semibold">${l.name}</div>
+            <div class="text-[11px] text-slate-400">${l.address || '-'}</div>
+          </td>
+          <td class="p-2.5">${l.is_depot ? '<span class="bg-amber-200 text-amber-900 px-2 py-0.5 rounded font-semibold">Depósito</span>' : 'Cliente'}</td>
+          <td class="p-2.5 font-mono">${Number(l.latitude).toFixed(4)}, ${Number(l.longitude).toFixed(4)}</td>
+          <td class="p-2.5 font-mono">${minsToHHMM(l.tw_start)}–${minsToHHMM(l.tw_end)}</td>
+          <td class="p-2.5">${l.service_time}m</td>
+          <td class="p-2.5">${l.delivery_amount}</td>
+          <td class="p-2.5">${l.pickup_amount}</td>
+          <td class="p-2.5">R$ ${Number(l.profit).toFixed(0)}</td>
+          <td class="p-2.5">
+            <span class="px-1.5 py-0.5 rounded text-[11px] ${
+              l.must_visit === 'Must be visited' ? 'bg-slate-200 text-slate-800' :
+              l.must_visit === 'May be visited' ? 'bg-sky-100 text-sky-800' : 'bg-rose-100 text-rose-800'
+            }">${l.must_visit}</span>
+          </td>
+          <td class="p-2.5 text-right space-x-2">
+            <button onclick="editLocation(${l.id})" class="text-sky-700 hover:underline">Editar</button>
+            <button onclick="deleteLocation(${l.id})" class="text-rose-600 hover:underline">Excluir</button>
+          </td>
+        </tr>
+      `).join("");
+
+      const depots = STATE.locations.filter(l => l.is_depot === 1);
+      const depotOpts = depots.map(d => `<option value="${d.id}">${d.name}</option>`).join("");
+      document.getElementById("veh-start-depot").innerHTML = depotOpts;
+      document.getElementById("veh-return-depot").innerHTML = depotOpts;
+    }
+
+    function editLocation(id) {
+      const l = STATE.locations.find(x => x.id === id);
+      if (!l) return;
+      document.getElementById("loc-id").value = l.id;
+      document.getElementById("loc-name").value = l.name;
+      document.getElementById("loc-address").value = l.address || "";
+      document.getElementById("loc-lat").value = l.latitude;
+      document.getElementById("loc-lng").value = l.longitude;
+      document.getElementById("loc-tw-start").value = minsToHHMM(l.tw_start);
+      document.getElementById("loc-tw-end").value = minsToHHMM(l.tw_end);
+      document.getElementById("loc-service").value = l.service_time;
+      document.getElementById("loc-delivery").value = l.delivery_amount;
+      document.getElementById("loc-pickup").value = l.pickup_amount;
+      document.getElementById("loc-profit").value = l.profit;
+      document.getElementById("loc-must").value = l.must_visit;
+      document.getElementById("loc-depot").checked = Boolean(l.is_depot);
+    }
+
+    function clearLocForm() {
+      document.getElementById("loc-form").reset();
+      document.getElementById("loc-id").value = "";
+    }
+
+    async function saveLocation(e) {
+      e.preventDefault();
+      const id = document.getElementById("loc-id").value;
+      const payload = {
+        name: document.getElementById("loc-name").value,
+        address: document.getElementById("loc-address").value,
+        latitude: document.getElementById("loc-lat").value,
+        longitude: document.getElementById("loc-lng").value,
+        tw_start: hhmmToMins(document.getElementById("loc-tw-start").value),
+        tw_end: hhmmToMins(document.getElementById("loc-tw-end").value),
+        service_time: document.getElementById("loc-service").value,
+        delivery_amount: document.getElementById("loc-delivery").value,
+        pickup_amount: document.getElementById("loc-pickup").value,
+        profit: document.getElementById("loc-profit").value,
+        must_visit: document.getElementById("loc-must").value,
+        is_depot: document.getElementById("loc-depot").checked
+      };
+      const url = id ? `/api/locations/${id}` : "/api/locations";
+      const method = id ? "PUT" : "POST";
+      await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      clearLocForm();
+      await bootstrap();
+    }
+
+    async function deleteLocation(id) {
+      if (!confirm("Excluir este local?")) return;
+      await fetch(`/api/locations/${id}`, { method: "DELETE" });
+      await bootstrap();
+    }
+
+    async function geocodeLocations() {
+      if (!confirm("Geocodificar todos os locais com endereço via OpenStreetMap Nominatim? (Leva ~1 seg por endereço)")) return;
+      const res = await fetch("/api/locations/geocode", { method: "POST" });
+      const data = await res.json();
+      alert(`Geocodificados: ${data.updated_count}.\n${data.errors.length ? 'Erros:\n' + data.errors.join('\n') : 'Sem erros.'}`);
+      await bootstrap();
+    }
+
+    async function sortLocationsAlpha() {
+      const res = await fetch("/api/locations/sort", { method: "POST" });
+      const data = await res.json();
+      STATE.locations = data.locations;
+      renderLocations();
+    }
+
+    // ==================== 2. DISTANCES ====================
+    function renderDistancesFilter() {
+      const sel = document.getElementById("dist-filter-origin");
+      const current = sel.value;
+      sel.innerHTML = `<option value="ALL">Todas as Origens</option>` +
+        STATE.locations.map(l => `<option value="${l.id}">${l.name}</option>`).join("");
+      if (current) sel.value = current;
+    }
+
+    function renderDistancesTable() {
+      const filterId = document.getElementById("dist-filter-origin").value;
+      const locName = Object.fromEntries(STATE.locations.map(l => [l.id, l.name]));
+      const rows = STATE.distances.filter(d => d.origin_id !== d.dest_id && (filterId === "ALL" || String(d.origin_id) === filterId));
+      const tbody = document.getElementById("distances-tbody");
+      tbody.innerHTML = rows.slice(0, 200).map(d => `
+        <tr>
+          <td class="p-2 font-medium">${locName[d.origin_id] || d.origin_id}</td>
+          <td class="p-2">${locName[d.dest_id] || d.dest_id}</td>
+          <td class="p-2"><input id="dist-${d.origin_id}-${d.dest_id}" type="number" step="any" value="${d.distance}" class="w-24 border rounded px-1.5 py-0.5" /></td>
+          <td class="p-2"><input id="dur-${d.origin_id}-${d.dest_id}" type="number" step="any" value="${d.duration}" class="w-24 border rounded px-1.5 py-0.5" /></td>
+          <td class="p-2 text-right">
+            <button onclick="saveSingleDistance(${d.origin_id}, ${d.dest_id})" class="text-sky-700 hover:underline font-semibold">Salvar</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function populateDistances() {
+      const res = await fetch("/api/distances/populate", { method: "POST" });
+      const data = await res.json();
+      logMsg(`Distâncias populadas: ${data.count} pares.`);
+      if (data.warnings && data.warnings.length) alert("Avisos:\n" + data.warnings.join("\n"));
+      await bootstrap();
+    }
+
+    async function saveSingleDistance(oid, did) {
+      const distance = document.getElementById(`dist-${oid}-${did}`).value;
+      const duration = document.getElementById(`dur-${oid}-${did}`).value;
+      await fetch("/api/distances", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ origin_id: oid, dest_id: did, distance, duration })
+      });
+      await bootstrap();
+    }
+
+    // ==================== 3. VEHICLES ====================
+    function renderVehicles() {
+      const locName = Object.fromEntries(STATE.locations.map(l => [l.id, l.name]));
+      const tbody = document.getElementById("vehicles-tbody");
+      tbody.innerHTML = STATE.vehicle_types.map(v => `
+        <tr>
+          <td class="p-2.5 font-semibold">${v.name}</td>
+          <td class="p-2.5">${v.num_vehicles}</td>
+          <td class="p-2.5">${v.capacity}</td>
+          <td class="p-2.5">R$ ${Number(v.fixed_cost).toFixed(2)} / R$ ${Number(v.cost_per_unit_distance).toFixed(2)}</td>
+          <td class="p-2.5">${v.duration_multiplier}x</td>
+          <td class="p-2.5">${v.distance_limit}</td>
+          <td class="p-2.5 font-mono">${minsToHHMM(v.work_start_time)} | ${v.driving_time_limit}m | ${v.working_time_limit}m</td>
+          <td class="p-2.5">${locName[v.start_depot_id] || '-'} → ${locName[v.return_depot_id] || '-'}</td>
+          <td class="p-2.5 text-right space-x-2">
+            <button onclick="editVehicle(${v.id})" class="text-sky-700 hover:underline">Editar</button>
+            <button onclick="deleteVehicle(${v.id})" class="text-rose-600 hover:underline">Excluir</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    function editVehicle(id) {
+      const v = STATE.vehicle_types.find(x => x.id === id);
+      if (!v) return;
+      document.getElementById("veh-id").value = v.id;
+      document.getElementById("veh-name").value = v.name;
+      document.getElementById("veh-cap").value = v.capacity;
+      document.getElementById("veh-num").value = v.num_vehicles;
+      document.getElementById("veh-fixed").value = v.fixed_cost;
+      document.getElementById("veh-cost-dist").value = v.cost_per_unit_distance;
+      document.getElementById("veh-dur-mult").value = v.duration_multiplier;
+      document.getElementById("veh-dist-lim").value = v.distance_limit;
+      document.getElementById("veh-work-start").value = minsToHHMM(v.work_start_time);
+      document.getElementById("veh-drv-lim").value = v.driving_time_limit;
+      document.getElementById("veh-wrk-lim").value = v.working_time_limit;
+      if (v.start_depot_id) document.getElementById("veh-start-depot").value = v.start_depot_id;
+      if (v.return_depot_id) document.getElementById("veh-return-depot").value = v.return_depot_id;
+    }
+
+    function clearVehForm() {
+      document.getElementById("veh-form").reset();
+      document.getElementById("veh-id").value = "";
+    }
+
+    async function saveVehicle(e) {
+      e.preventDefault();
+      const id = document.getElementById("veh-id").value;
+      const payload = {
+        name: document.getElementById("veh-name").value,
+        capacity: document.getElementById("veh-cap").value,
+        num_vehicles: document.getElementById("veh-num").value,
+        fixed_cost: document.getElementById("veh-fixed").value,
+        cost_per_unit_distance: document.getElementById("veh-cost-dist").value,
+        duration_multiplier: document.getElementById("veh-dur-mult").value,
+        distance_limit: document.getElementById("veh-dist-lim").value,
+        work_start_time: hhmmToMins(document.getElementById("veh-work-start").value),
+        driving_time_limit: document.getElementById("veh-drv-lim").value,
+        working_time_limit: document.getElementById("veh-wrk-lim").value,
+        start_depot_id: document.getElementById("veh-start-depot").value || null,
+        return_depot_id: document.getElementById("veh-return-depot").value || null
+      };
+      const url = id ? `/api/vehicles/${id}` : "/api/vehicles";
+      const method = id ? "PUT" : "POST";
+      await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      clearVehForm();
+      await bootstrap();
+    }
+
+    async function deleteVehicle(id) {
+      if (!confirm("Excluir este tipo de veículo?")) return;
+      await fetch(`/api/vehicles/${id}`, { method: "DELETE" });
+      await bootstrap();
+    }
+
+    // ==================== 3.1 COMPATIBILITY ====================
+    function renderCompatMatrix() {
+      const cmap = {};
+      STATE.compatibility.forEach(c => cmap[`${c.location_id}-${c.vehicle_type_id}`] = Boolean(c.compatible));
+      const customers = STATE.locations.filter(l => l.is_depot === 0);
+      const table = document.getElementById("compat-table");
+      let html = `<thead><tr class="bg-slate-50"><th class="border p-2 text-left">Cliente</th>`;
+      STATE.vehicle_types.forEach(v => html += `<th class="border p-2">${v.name}</th>`);
+      html += `</tr></thead><tbody>`;
+      customers.forEach(c => {
+        html += `<tr><td class="border p-2 text-left font-medium">${c.name}</td>`;
+        STATE.vehicle_types.forEach(v => {
+          const ok = cmap[`${c.id}-${v.id}`] !== false;
+          html += `<td class="border p-1.5">
+            <button onclick="toggleCompat(${c.id}, ${v.id}, ${!ok})"
+              class="px-2.5 py-1 rounded font-semibold ${ok ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+              ${ok ? 'Compatível' : 'Incompatível'}
+            </button>
+          </td>`;
+        });
+        html += `</tr>`;
+      });
+      html += `</tbody>`;
+      table.innerHTML = html;
+    }
+
+    async function toggleCompat(locId, vtId, val) {
+      await fetch("/api/compatibility", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ location_id: locId, vehicle_type_id: vtId, compatible: val })
+      });
+      await bootstrap();
+    }
+
+    async function bulkCompat(val) {
+      await fetch("/api/compatibility", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bulk_value: val })
+      });
+      await bootstrap();
+    }
+
+    // ==================== 4. SOLUTION & 6. SOLVER ====================
+    function renderSolution(sol) {
+      const kpis = document.getElementById("solution-kpis");
+      const feasBox = document.getElementById("feasibility-box");
+      const container = document.getElementById("solution-routes-container");
+
+      if (!sol) {
+        kpis.innerHTML = `<div class="col-span-6 bg-white p-4 rounded shadow text-xs text-slate-500">Nenhuma solução gerada ainda. Clique em "6.1 Executar Solver LNS".</div>`;
+        feasBox.classList.add("hidden");
+        container.innerHTML = "";
+        return;
+      }
+
+      kpis.innerHTML = `
+        <div class="bg-emerald-50 border border-emerald-200 p-3.5 rounded shadow">
+          <div class="text-[11px] font-semibold text-emerald-800">Objetivo: ${sol.objective_label || 'Lucro Líquido'}</div>
+          <div class="text-xl font-bold text-emerald-700">${sol.objective_display || ('R$ ' + Number(sol.net_profit).toFixed(2))}</div>
+        </div>
+        <div class="bg-white p-3.5 rounded shadow">
+          <div class="text-[11px] text-slate-500">Lucro Líquido / Custo</div>
+          <div class="text-sm font-bold text-emerald-600">R$ ${Number(sol.net_profit).toFixed(2)} <span class="text-slate-400">/</span> <span class="text-rose-600">R$ ${Number(sol.total_cost).toFixed(2)}</span></div>
+        </div>
+        <div class="bg-white p-3.5 rounded shadow">
+          <div class="text-[11px] text-slate-500">Distância Total</div>
+          <div class="text-lg font-bold">${Number(sol.total_distance).toFixed(2)}</div>
+        </div>
+        <div class="bg-white p-3.5 rounded shadow">
+          <div class="text-[11px] text-slate-500">Condução / Jornada (Máx)</div>
+          <div class="text-xs font-bold">${Number(sol.total_driving_time || 0).toFixed(1)}m / ${Number(sol.total_working_time || 0).toFixed(1)}m <span class="text-slate-500">(${Number(sol.max_working_time || 0).toFixed(1)}m)</span></div>
+        </div>
+        <div class="bg-white p-3.5 rounded shadow">
+          <div class="text-[11px] text-slate-500">Veículos / Viabilidade</div>
+          <div class="text-sm font-bold ${sol.is_feasible ? 'text-emerald-600' : 'text-rose-600'}">${sol.vehicles_used || 0} veíc. • ${sol.is_feasible ? 'VIÁVEL' : 'INVIÁVEL'}</div>
+        </div>
+        <div class="bg-white p-3.5 rounded shadow">
+          <div class="text-[11px] text-slate-500">Motor / Iterações</div>
+          <div class="text-xs font-bold">${sol.solver_name || 'LNS'} (${sol.iterations || 0} it.)</div>
+        </div>
+      `;
+
+      feasBox.classList.remove("hidden");
+      if (sol.is_feasible) {
+        feasBox.className = "p-3.5 rounded shadow text-xs bg-emerald-50 border border-emerald-200 text-emerald-900";
+        feasBox.innerHTML = `<b>Verificação de Viabilidade:</b> A solução satisfaz todas as restrições cadastradas.`;
+      } else {
+        feasBox.className = "p-3.5 rounded shadow text-xs bg-rose-50 border border-rose-200 text-rose-900";
+        feasBox.innerHTML = `<b>Razões de Inviabilidade Detectadas (${sol.issues.length}):</b><ul class="list-disc pl-5 mt-1">${sol.issues.map(i => `<li>${i}</li>`).join("")}</ul>`;
+      }
+
+      container.innerHTML = sol.routes.map((r, idx) => {
+        const color = COLORS[idx % COLORS.length];
+        const idsStr = (r.stop_ids || []).join(", ");
+        return `
+          <div class="bg-white rounded shadow border-l-4 overflow-hidden" style="border-color:${color}">
+            <div class="p-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="font-bold">${r.vehicle_label} <span class="font-normal text-slate-500">(Cap: ${r.capacity})</span></div>
+              <div class="flex items-center gap-2">
+                <span class="text-slate-500">IDs da Rota:</span>
+                <input data-route-idx="${idx}" data-vt-id="${r.vehicle_type_id}" data-label="${r.vehicle_label}"
+                  class="manual-route-input border rounded px-2 py-0.5 font-mono w-56 bg-white" value="${idsStr}" />
+              </div>
+              <div class="font-mono">
+                Dist: <b>${r.distance}</b> | Jorn: <b>${r.working_time}m</b> | Custo: <b>R$ ${Number(r.cost).toFixed(2)}</b> | Lucro Líq: <b class="text-emerald-700">R$ ${Number(r.net_profit).toFixed(2)}</b>
+              </div>
+            </div>
+            ${r.stops && r.stops.length ? `
+              <div class="overflow-x-auto">
+                <table class="w-full text-[11px] text-left">
+                  <thead class="bg-slate-50 text-slate-500 border-b">
+                    <tr>
+                      <th class="p-2">#</th>
+                      <th class="p-2">Local (ID)</th>
+                      <th class="p-2">Dist. Acum.</th>
+                      <th class="p-2">Condução</th>
+                      <th class="p-2">Chegada</th>
+                      <th class="p-2">Partida</th>
+                      <th class="p-2">Jornada</th>
+                      <th class="p-2">Entr. Rest.</th>
+                      <th class="p-2">Col. Acum.</th>
+                      <th class="p-2">Carga</th>
+                      <th class="p-2">Lucro</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y">
+                    ${r.stops.map(s => `
+                      <tr class="${s.is_depot ? 'bg-amber-50/50 font-semibold' : ''}">
+                        <td class="p-2">${s.stop_index}</td>
+                        <td class="p-2">${s.name} <span class="text-slate-400">(#${s.location_id})</span></td>
+                        <td class="p-2">${s.distance_travelled}</td>
+                        <td class="p-2">${s.driving_time}m</td>
+                        <td class="p-2 font-mono">${s.arrival_str}</td>
+                        <td class="p-2 font-mono">${s.departure_str}</td>
+                        <td class="p-2">${s.working_time}m</td>
+                        <td class="p-2">${s.subtractive_delivery}</td>
+                        <td class="p-2">${s.cumulative_pickup}</td>
+                        <td class="p-2 font-bold">${s.load}</td>
+                        <td class="p-2">R$ ${Number(s.profit).toFixed(0)}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="p-3 text-xs text-slate-400">Veículo ocioso (sem paradas).</div>`}
+          </div>
+        `;
+      }).join("");
+
+      const vf = document.getElementById("viz-route-filter");
+      vf.innerHTML = `<option value="ALL">Todos os Veículos</option>` +
+        sol.routes.map((r, i) => `<option value="${i}">${r.vehicle_label}</option>`).join("");
+    }
+
+    function renderHistory() {
+      const tbody = document.getElementById("history-tbody");
+      tbody.innerHTML = STATE.history.map(h => {
+        const meta = (STATE.objectives || {})[h.objective] || { short: h.objective || "-" };
+        return `
+          <tr>
+            <td class="p-2 font-mono">#${h.id}</td>
+            <td class="p-2">${h.created_at}</td>
+            <td class="p-2 font-semibold text-emerald-800">${meta.short}</td>
+            <td class="p-2 font-mono font-bold">${Number(h.objective_value || 0).toFixed(2)}</td>
+            <td class="p-2">${h.solver_name} (${h.iterations})</td>
+            <td class="p-2">${h.is_feasible ? '<span class="text-emerald-700 font-semibold">Sim</span>' : '<span class="text-rose-600 font-semibold">Não</span>'}</td>
+            <td class="p-2">${Number(h.total_distance).toFixed(2)}</td>
+            <td class="p-2">R$ ${Number(h.total_cost).toFixed(2)}</td>
+            <td class="p-2">${Number(h.total_working_time || 0).toFixed(1)}m</td>
+            <td class="p-2">${h.vehicles_used || 0}</td>
+            <td class="p-2 text-right"><button onclick="loadHistory(${h.id})" class="text-sky-700 hover:underline">Abrir</button></td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    async function loadHistory(id) {
+      const res = await fetch(`/api/solutions/${id}`);
+      const sol = await res.json();
+      STATE.latest_solution = sol;
+      renderSolution(sol);
+      showTab("solution");
+    }
+
+    async function saveManualSolution() {
+      const inputs = document.querySelectorAll(".manual-route-input");
+      const routes = Array.from(inputs).map(inp => ({
+        vehicle_label: inp.dataset.label,
+        vehicle_type_id: Number(inp.dataset.vtId),
+        stop_ids: inp.value.split(",").map(s => Number(s.trim())).filter(n => !isNaN(n) && n > 0)
+      }));
+      const res = await fetch("/api/feasibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ routes, save: true })
+      });
+      const sol = await res.json();
+      STATE.latest_solution = sol;
+      renderSolution(sol);
+      await bootstrap();
+    }
+
+    async function runFeasibility() {
+      const res = await fetch("/api/feasibility", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+      const data = await res.json();
+      STATE.latest_solution = data;
+      renderSolution(data);
+      showTab("solution");
+      logMsg(`Feasibility Check: ${data.is_feasible ? 'VIÁVEL' : 'INVIÁVEL (' + data.issues.length + ' problemas)'}`);
+    }
+
+    async function runSolver(mode, opts = {}) {
+      const wrap = document.getElementById("progress-bar-wrap");
+      const fill = document.getElementById("progress-fill");
+      const stats = document.getElementById("progress-stats");
+      const label = document.getElementById("progress-label");
+      const objMeta = (STATE.objectives || {})[opts.objective || STATE.settings.objective];
+      label.textContent = `Executando LNS (${objMeta ? objMeta.label : 'Otimizando'})...`;
+      wrap.classList.remove("hidden");
+      fill.style.width = "10%";
+      logMsg(`Iniciando solver (${mode}) | Objetivo: ${objMeta ? objMeta.label : opts.objective}...`);
+
+      const poll = setInterval(async () => {
+        try {
+          const st = await (await fetch("/api/solver/status")).json();
+          fill.style.width = `${Math.max(10, st.percent)}%`;
+          stats.textContent = `Iterações: ${st.iterations} | Melhor: ${st.best_display}`;
+        } catch (e) {}
+      }, 600);
+
+      try {
+        const res = await fetch("/api/solve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode, ...opts })
+        });
+        const data = await res.json();
+        logMsg(`Concluído (${data.solver_name}) | ${data.objective_label}: ${data.objective_display} | ${data.iterations} it. em ${data.elapsed_seconds}s | Viável: ${data.is_feasible}`);
+        await bootstrap();
+        showTab("solution");
+      } finally {
+        clearInterval(poll);
+        wrap.classList.add("hidden");
+      }
+    }
+
+    // ==================== 5. VISUALIZATION & ANIMATION ====================
+    function formatLabel(s, mode) {
+      if (mode === "Blank") return "";
+      if (mode === "Location IDs") return `#${s.location_id}`;
+      if (mode === "Location names") return s.name;
+      if (mode === "(Time window start;Time window end)") return `(${minsToHHMM(s.tw_start)}; ${minsToHHMM(s.tw_end)})`;
+      if (mode === "Service time") return `${s.service_time} min`;
+      if (mode === "Pickup amount") return `Col: ${s.pickup_amount}`;
+      if (mode === "Delivery amount") return `Ent: ${s.delivery_amount}`;
+      if (mode === "(Pickup amount; Delivery amount)") return `(${s.pickup_amount}; ${s.delivery_amount})`;
+      if (mode === "Profit") return `R$ ${s.profit}`;
+      return s.name;
+    }
+
+    async function quickUpdateViz() {
+      const bg = document.getElementById("viz-bg-quick").value;
+      const lbl = document.getElementById("viz-label-quick").value;
+      STATE.settings.viz_background = bg;
+      STATE.settings.location_labels = lbl;
+      renderVisualization();
+    }
+
+    function getFilteredRoutes() {
+      if (!STATE.latest_solution) return [];
+      const f = document.getElementById("viz-route-filter").value;
+      if (f === "ALL") return STATE.latest_solution.routes.map((r, i) => ({ r, idx: i }));
+      const idx = Number(f);
+      return STATE.latest_solution.routes[idx] ? [{ r: STATE.latest_solution.routes[idx], idx }] : [];
+    }
+
+    function renderVisualization() {
+      stopAnimation();
+      const bg = STATE.settings.viz_background || "Map";
+      const labelMode = STATE.settings.location_labels || "Location names";
+      const mapEl = document.getElementById("map");
+      const svgEl = document.getElementById("blank-canvas");
+      const routes = getFilteredRoutes();
+
+      if (bg === "Blank") {
+        mapEl.classList.add("hidden");
+        svgEl.classList.remove("hidden");
+        renderBlankCanvas(routes, labelMode);
+        return;
+      }
+
+      svgEl.classList.add("hidden");
+      mapEl.classList.remove("hidden");
+      if (!map) {
+        map = L.map("map").setView([-30.0346, -51.2177], 12);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
+        mapLayer = L.layerGroup().addTo(map);
+        animLayer = L.layerGroup().addTo(map);
+      }
+      mapLayer.clearLayers();
+      animLayer.clearLayers();
+
+      const bounds = [];
+      routes.forEach(({ r, idx }) => {
+        if (!r.stops || !r.stops.length) return;
+        const color = COLORS[idx % COLORS.length];
+        const pts = r.stops.map(s => [s.lat, s.lng]);
+        pts.forEach(p => bounds.push(p));
+        L.polyline(pts, { color, weight: 4, opacity: 0.85 }).addTo(mapLayer);
+        r.stops.forEach(s => {
+          const marker = L.circleMarker([s.lat, s.lng], {
+            radius: s.is_depot ? 8 : 6,
+            color: s.is_depot ? "#0f172a" : color,
+            fillColor: s.is_depot ? "#f59e0b" : color,
+            fillOpacity: 0.95
+          }).bindPopup(`<b>${s.name}</b><br>Chegada: ${s.arrival_str} | Partida: ${s.departure_str}<br>Carga: ${s.load}`).addTo(mapLayer);
+
+          const lbl = formatLabel(s, labelMode);
+          if (lbl) marker.bindTooltip(lbl, { permanent: true, direction: "top", className: "vrp-label", offset: [0, -6] });
+        });
+      });
+
+      if (bounds.length) map.fitBounds(bounds, { padding: [35, 35] });
+    }
+
+    function renderBlankCanvas(routes, labelMode) {
+      const svg = document.getElementById("blank-canvas");
+      const allPts = STATE.locations.map(l => ({ x: Number(l.longitude), y: Number(l.latitude) }));
+      if (!allPts.length) { svg.innerHTML = ""; return; }
+      const minX = Math.min(...allPts.map(p => p.x)), maxX = Math.max(...allPts.map(p => p.x));
+      const minY = Math.min(...allPts.map(p => p.y)), maxY = Math.max(...allPts.map(p => p.y));
+      const pad = 50, W = svg.clientWidth || 900, H = svg.clientHeight || 500;
+      const sx = x => pad + ((x - minX) / ((maxX - minX) || 1)) * (W - 2 * pad);
+      const sy = y => H - pad - ((y - minY) / ((maxY - minY) || 1)) * (H - 2 * pad);
+
+      let content = `<rect width="100%" height="100%" fill="#f8fafc"/>`;
+      routes.forEach(({ r, idx }) => {
+        if (!r.stops || !r.stops.length) return;
+        const color = COLORS[idx % COLORS.length];
+        const poly = r.stops.map(s => `${sx(s.lng)},${sy(s.lat)}`).join(" ");
+        content += `<polyline points="${poly}" fill="none" stroke="${color}" stroke-width="3" />`;
+        r.stops.forEach(s => {
+          const cx = sx(s.lng), cy = sy(s.lat);
+          content += `<circle cx="${cx}" cy="${cy}" r="${s.is_depot ? 7 : 5}" fill="${s.is_depot ? '#f59e0b' : color}" stroke="#0f172a" stroke-width="1.5"/>`;
+          const lbl = formatLabel(s, labelMode);
+          if (lbl) content += `<text x="${cx + 8}" y="${cy - 6}" font-size="11" fill="#0f172a" font-weight="600">${lbl}</text>`;
+        });
+      });
+      svg.innerHTML = content;
+    }
+
+    function startAnimation() {
+      stopAnimation();
+      const routes = getFilteredRoutes().filter(({ r }) => r.stops && r.stops.length >= 2);
+      if (!routes.length || (STATE.settings.viz_background || "Map") === "Blank") {
+        alert("Execute o solver e selecione o fundo 'Mapa (OSM)' para animar as rotas.");
+        return;
+      }
+      let minT = Infinity, maxT = -Infinity;
+      routes.forEach(({ r }) => {
+        minT = Math.min(minT, r.stops[0].departure_time);
+        maxT = Math.max(maxT, r.stops[r.stops.length - 1].arrival_time);
+      });
+      let currentT = minT;
+
+      animTimer = setInterval(() => {
+        animLayer.clearLayers();
+        document.getElementById("anim-clock").textContent = minsToHHMM(currentT);
+
+        routes.forEach(({ r, idx }) => {
+          const color = COLORS[idx % COLORS.length];
+          let pos = [r.stops[0].lat, r.stops[0].lng];
+          for (let i = 0; i < r.stops.length - 1; i++) {
+            const a = r.stops[i], b = r.stops[i + 1];
+            if (currentT >= a.departure_time && currentT <= b.arrival_time) {
+              const span = Math.max(0.01, b.arrival_time - a.departure_time);
+              const frac = (currentT - a.departure_time) / span;
+              pos = [a.lat + (b.lat - a.lat) * frac, a.lng + (b.lng - a.lng) * frac];
+              break;
+            } else if (currentT > b.arrival_time) {
+              pos = [b.lat, b.lng];
+            }
+          }
+          L.circleMarker(pos, { radius: 9, color: "#fff", weight: 2, fillColor: color, fillOpacity: 1 })
+            .bindTooltip(r.vehicle_label, { permanent: true, direction: "right" })
+            .addTo(animLayer);
+        });
+
+        currentT += 2;
+        if (currentT > maxT + 5) stopAnimation();
+      }, 150);
+    }
+
+    function stopAnimation() {
+      if (animTimer) { clearInterval(animTimer); animTimer = null; }
+      if (animLayer) animLayer.clearLayers();
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
