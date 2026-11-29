@@ -24,7 +24,112 @@ DEFAULT_SETTINGS = {
     "cpu_time_limit": "15",
     "data_dirty": "0",
     "distances_dirty": "0",
+    # Contexto operacional: data/turno cujos pedidos estão carregados na planilha de locais
+    "planning_date": "",
+    "planning_shift_id": "",
+    "planning_solution_floor": "0",
 }
+
+OPERATIONS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS shifts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        start_time INTEGER NOT NULL DEFAULT 360,
+        end_time INTEGER NOT NULL DEFAULT 840,
+        active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS drivers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        document TEXT DEFAULT '',
+        license_number TEXT DEFAULT '',
+        license_category TEXT DEFAULT '',
+        license_expiry TEXT DEFAULT '',
+        phone TEXT DEFAULT '',
+        active INTEGER NOT NULL DEFAULT 1,
+        notes TEXT DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS vehicles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plate TEXT NOT NULL UNIQUE,
+        vehicle_type_id INTEGER,
+        driver_id INTEGER,
+        shift_id INTEGER,
+        model TEXT DEFAULT '',
+        year INTEGER,
+        active INTEGER NOT NULL DEFAULT 1,
+        notes TEXT DEFAULT '',
+        FOREIGN KEY (vehicle_type_id) REFERENCES vehicle_types(id) ON DELETE SET NULL,
+        FOREIGN KEY (driver_id) REFERENCES drivers(id) ON DELETE SET NULL,
+        FOREIGN KEY (shift_id) REFERENCES shifts(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_number TEXT NOT NULL UNIQUE,
+        customer_name TEXT DEFAULT '',
+        address TEXT DEFAULT '',
+        latitude REAL,
+        longitude REAL,
+        delivery_date TEXT NOT NULL,
+        shift_id INTEGER,
+        tw_start INTEGER,
+        tw_end INTEGER,
+        service_time INTEGER NOT NULL DEFAULT 10,
+        delivery_amount REAL NOT NULL DEFAULT 0.0,
+        pickup_amount REAL NOT NULL DEFAULT 0.0,
+        value REAL NOT NULL DEFAULT 0.0,
+        must_visit TEXT NOT NULL DEFAULT 'Must be visited',
+        phone TEXT DEFAULT '',
+        notes TEXT DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'pending',
+        source TEXT NOT NULL DEFAULT 'manual',
+        plan_id INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (shift_id) REFERENCES shifts(id) ON DELETE SET NULL,
+        FOREIGN KEY (plan_id) REFERENCES route_plans(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_orders_date_status ON orders (delivery_date, status);
+
+    CREATE TABLE IF NOT EXISTS route_plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plan_date TEXT NOT NULL,
+        shift_id INTEGER,
+        shift_name TEXT DEFAULT '',
+        solution_id INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        orders_routed INTEGER NOT NULL DEFAULT 0,
+        vehicles_used INTEGER NOT NULL DEFAULT 0,
+        trips INTEGER NOT NULL DEFAULT 0,
+        total_distance REAL NOT NULL DEFAULT 0.0,
+        total_cost REAL NOT NULL DEFAULT 0.0,
+        FOREIGN KEY (shift_id) REFERENCES shifts(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS plan_stops (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plan_id INTEGER NOT NULL,
+        order_id INTEGER NOT NULL,
+        vehicle_id INTEGER,
+        vehicle_label TEXT NOT NULL,
+        plate TEXT DEFAULT '',
+        driver_name TEXT DEFAULT '',
+        trip_number INTEGER NOT NULL DEFAULT 1,
+        stop_sequence INTEGER NOT NULL DEFAULT 1,
+        arrival_time REAL,
+        departure_time REAL,
+        FOREIGN KEY (plan_id) REFERENCES route_plans(id) ON DELETE CASCADE,
+        FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+    );
+"""
+
+DEFAULT_SHIFTS = [
+    ("Manhã", 360, 840),   # 06:00 - 14:00
+    ("Tarde", 840, 1320),  # 14:00 - 22:00
+]
 
 
 def get_connection():
@@ -115,6 +220,7 @@ def init_db(seed_sample=True):
                 solution_json TEXT NOT NULL
             );
         """)
+        conn.executescript(OPERATIONS_SCHEMA)
 
         # Migração segura caso um banco antigo seja aberto
         existing_cols = {r["name"] for r in conn.execute("PRAGMA table_info(solutions)").fetchall()}
@@ -128,6 +234,14 @@ def init_db(seed_sample=True):
         for col, col_def in migrations:
             if col not in existing_cols:
                 conn.execute(f"ALTER TABLE solutions ADD COLUMN {col} {col_def}")
+
+        # Locais gerados a partir de pedidos guardam o vínculo com o pedido de origem
+        loc_cols = {r["name"] for r in conn.execute("PRAGMA table_info(locations)").fetchall()}
+        if "order_id" not in loc_cols:
+            conn.execute("ALTER TABLE locations ADD COLUMN order_id INTEGER")
+
+        if conn.execute("SELECT COUNT(*) FROM shifts").fetchone()[0] == 0:
+            conn.executemany("INSERT INTO shifts (name, start_time, end_time) VALUES (?, ?, ?)", DEFAULT_SHIFTS)
 
         for k, v in DEFAULT_SETTINGS.items():
             conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
@@ -173,6 +287,30 @@ def seed_sample_data(conn):
     )
 
     sync_compatibility(conn)
+    seed_sample_fleet(conn)
+
+
+def seed_sample_fleet(conn):
+    """Cadastra motoristas e placas de exemplo vinculados aos tipos de veículo do cenário demo."""
+    if conn.execute("SELECT COUNT(*) FROM shifts").fetchone()[0] == 0:
+        conn.executemany("INSERT INTO shifts (name, start_time, end_time) VALUES (?, ?, ?)", DEFAULT_SHIFTS)
+    if conn.execute("SELECT COUNT(*) FROM vehicles").fetchone()[0] > 0:
+        return
+    types = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM vehicle_types").fetchall()}
+    conn.executemany(
+        "INSERT INTO drivers (name, license_category, phone) VALUES (?, ?, ?)",
+        [("João Silva", "B", "(51) 99999-0001"), ("Maria Souza", "B", "(51) 99999-0002"), ("Carlos Lima", "C", "(51) 99999-0003")],
+    )
+    drivers = [r["id"] for r in conn.execute("SELECT id FROM drivers ORDER BY id").fetchall()]
+    fiorino, vuc = types.get("Fiorino (Leve)"), types.get("VUC (Médio)")
+    conn.executemany(
+        "INSERT INTO vehicles (plate, vehicle_type_id, driver_id, model) VALUES (?, ?, ?, ?)",
+        [
+            ("ABC1D23", fiorino, drivers[0], "Fiat Fiorino"),
+            ("DEF4G56", fiorino, drivers[1], "Fiat Fiorino"),
+            ("GHI7J89", vuc, drivers[2], "VW Delivery"),
+        ],
+    )
 
 
 def sync_compatibility(conn):
@@ -189,6 +327,12 @@ def reset_db(load_sample=False):
     """Limpa todas as tabelas do banco e restaura configurações padrão (0. Reset)."""
     with get_connection() as conn:
         conn.executescript("""
+            DELETE FROM plan_stops;
+            DELETE FROM orders;
+            DELETE FROM route_plans;
+            DELETE FROM vehicles;
+            DELETE FROM drivers;
+            DELETE FROM shifts;
             DELETE FROM solutions;
             DELETE FROM vehicle_compatibility;
             DELETE FROM distances;
@@ -199,6 +343,7 @@ def reset_db(load_sample=False):
         """)
         for k, v in DEFAULT_SETTINGS.items():
             conn.execute("INSERT INTO settings (key, value) VALUES (?, ?)", (k, v))
+        conn.executemany("INSERT INTO shifts (name, start_time, end_time) VALUES (?, ?, ?)", DEFAULT_SHIFTS)
         if load_sample:
             seed_sample_data(conn)
 

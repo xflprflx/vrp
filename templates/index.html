@@ -66,6 +66,9 @@
   <!-- NAVIGATION TABS -->
   <nav class="bg-white border-b px-5 flex flex-wrap gap-1 text-xs font-semibold">
     <button onclick="showTab('console')" class="tab-btn px-3 py-3 border-b-2 border-slate-900 text-slate-900" data-tab="console">0. Console</button>
+    <button onclick="showTab('orders')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="orders">Pedidos</button>
+    <button onclick="showTab('fleet')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="fleet">Frota</button>
+    <button onclick="showTab('plans')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="plans">Planos de Rota</button>
     <button onclick="showTab('locations')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="locations">1. Locais</button>
     <button onclick="showTab('distances')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="distances">2. Distâncias</button>
     <button onclick="showTab('vehicles')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="vehicles">3. Veículos</button>
@@ -231,6 +234,359 @@
       </div>
     </section>
 
+    <!-- ==================== PEDIDOS (DESTINOS) ==================== -->
+    <section id="tab-orders" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded shadow space-y-3">
+        <div class="flex flex-wrap items-end gap-3 text-xs">
+          <div>
+            <label class="block font-semibold mb-1">Data da operação</label>
+            <input id="ord-date" type="date" onchange="refreshOrders()" class="border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Turno</label>
+            <select id="ord-shift-filter" onchange="refreshOrders()" class="border rounded px-2 py-1.5"></select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Status</label>
+            <select id="ord-status-filter" onchange="refreshOrders()" class="border rounded px-2 py-1.5">
+              <option value="">Todos</option>
+              <option value="pending" selected>Órfãos (aguardando)</option>
+              <option value="routed">Roteirizados</option>
+              <option value="delivered">Entregues</option>
+              <option value="failed">Falha na entrega</option>
+              <option value="cancelled">Cancelados</option>
+            </select>
+          </div>
+          <div class="flex-1 min-w-[160px]">
+            <label class="block font-semibold mb-1">Buscar</label>
+            <input id="ord-search" oninput="debouncedRefreshOrders()" placeholder="Nº do pedido, cliente ou endereço" class="w-full border rounded px-2 py-1.5" />
+          </div>
+        </div>
+        <div id="ord-summary" class="flex flex-wrap gap-2 text-xs"></div>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-4">
+        <!-- Receber pedidos -->
+        <div class="bg-white p-4 rounded shadow space-y-3 text-xs">
+          <h2 class="text-sm font-bold border-b pb-2">Receber pedidos</h2>
+          <form id="ord-upload-form" onsubmit="uploadOrders(event)" class="space-y-2">
+            <label class="block font-semibold">Planilha Excel (.xlsx) ou CSV</label>
+            <input id="ord-file" type="file" accept=".xlsx,.xlsm,.csv" required class="block w-full text-xs border rounded p-1.5" />
+            <div class="flex flex-wrap items-end gap-2">
+              <div>
+                <label class="block font-semibold mb-1">Data p/ linhas sem data</label>
+                <input id="ord-upload-date" type="date" class="border rounded px-2 py-1.5" />
+              </div>
+              <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded font-semibold">Importar</button>
+              <a href="/api/ops/orders/template.xlsx" class="text-sky-700 underline py-1.5">Baixar modelo</a>
+            </div>
+          </form>
+          <div id="ord-upload-result" class="hidden rounded border p-2 max-h-40 overflow-y-auto"></div>
+          <details class="border-t pt-2">
+            <summary class="cursor-pointer font-semibold">Integração via API</summary>
+            <div class="mt-2 space-y-1 text-slate-600">
+              <p>Envie um pedido ou um lote para <code class="bg-slate-100 px-1">POST /api/v1/orders</code>. Reenviar o mesmo número atualiza o pedido enquanto ele estiver órfão.</p>
+<pre class="bg-slate-900 text-slate-100 rounded p-2 overflow-x-auto text-[11px]">curl -X POST http://127.0.0.1:5000/api/v1/orders \
+  -H "Content-Type: application/json" \
+  -d '{"orders": [{"order_number": "PED-1001",
+    "customer_name": "Mercado Bom Preço",
+    "address": "Av. Ipiranga, 1000, Porto Alegre, RS",
+    "delivery_date": "2026-11-30", "shift": "Manhã",
+    "tw_start": "08:00", "tw_end": "12:00",
+    "delivery_amount": 12, "value": 150}]}'</pre>
+              <p>Outros: <code>GET /api/v1/orders?date=AAAA-MM-DD&amp;status=pending</code>, <code>PATCH /api/v1/orders/&lt;nº&gt;</code> (ex.: <code>{"status": "delivered"}</code>), <code>DELETE /api/v1/orders/&lt;nº&gt;</code> (cancela), <code>GET /api/v1/plans/&lt;id&gt;</code>.</p>
+              <p>Defina a variável de ambiente <code>VRP_API_TOKEN</code> para exigir <code>Authorization: Bearer &lt;token&gt;</code> em <code>/api/v1</code>.</p>
+            </div>
+          </details>
+        </div>
+
+        <!-- Roteirização -->
+        <div class="bg-white p-4 rounded shadow space-y-3 text-xs">
+          <h2 class="text-sm font-bold border-b pb-2">Roteirização do turno</h2>
+          <div id="routing-context" class="rounded bg-slate-50 border p-2"></div>
+          <div class="grid grid-cols-2 gap-2 items-end">
+            <div>
+              <label class="block font-semibold mb-1">Data</label>
+              <input id="rt-date" type="date" class="w-full border rounded px-2 py-1.5" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Turno</label>
+              <select id="rt-shift" class="w-full border rounded px-2 py-1.5"></select>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <label class="flex items-center gap-1.5"><input id="rt-overdue" type="checkbox" checked /> Incluir órfãos de datas anteriores</label>
+            <label class="flex items-center gap-1.5"><input id="rt-multitrip" type="checkbox" checked /> Permitir várias rotas por veículo no turno (retorno ao depósito para recarga)</label>
+            <label class="flex items-center gap-1.5"><input id="rt-geocode" type="checkbox" checked /> Geocodificar endereços sem coordenadas (≈1 s por pedido)</label>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button onclick="loadOrdersForRouting()" class="bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 rounded font-semibold">1) Carregar órfãos</button>
+            <button onclick="openSolveModal('internal')" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded font-semibold">2) Roteirizar (solver)</button>
+            <button onclick="commitPlan()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded font-semibold">3) Confirmar plano</button>
+          </div>
+          <p class="text-slate-500">Carregar substitui os clientes da aba 1. Locais pelos pedidos órfãos (os depósitos são mantidos). Pedidos que não couberem continuam órfãos para o próximo turno.</p>
+        </div>
+      </div>
+
+      <!-- Pedido manual -->
+      <details id="ord-form-wrap" class="bg-white p-4 rounded shadow text-xs">
+        <summary class="cursor-pointer text-sm font-bold">Cadastrar / editar pedido manualmente</summary>
+        <form id="ord-form" onsubmit="saveOrder(event)" class="grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end mt-3">
+          <input type="hidden" id="ord-editing" />
+          <div>
+            <label class="block font-semibold mb-1">Nº do pedido *</label>
+            <input id="ord-number" required class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div class="col-span-2">
+            <label class="block font-semibold mb-1">Cliente</label>
+            <input id="ord-customer" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div class="col-span-3">
+            <label class="block font-semibold mb-1">Endereço</label>
+            <input id="ord-address" class="w-full border rounded px-2 py-1.5" placeholder="Rua, número, cidade, UF" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Latitude</label>
+            <input id="ord-lat" type="number" step="any" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Longitude</label>
+            <input id="ord-lng" type="number" step="any" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Data de entrega</label>
+            <input id="ord-delivery-date" type="date" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Turno</label>
+            <select id="ord-shift" class="w-full border rounded px-2 py-1.5"></select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Janela início</label>
+            <input id="ord-tw-start" type="time" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Janela fim</label>
+            <input id="ord-tw-end" type="time" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Serviço (min)</label>
+            <input id="ord-service" type="number" value="10" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Entrega (qtd)</label>
+            <input id="ord-delivery" type="number" step="any" value="0" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Coleta (qtd)</label>
+            <input id="ord-pickup" type="number" step="any" value="0" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Valor (R$)</label>
+            <input id="ord-value" type="number" step="any" value="0" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Visita</label>
+            <select id="ord-must" class="w-full border rounded px-2 py-1.5">
+              <option value="Must be visited">Obrigatória</option>
+              <option value="May be visited">Opcional</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Telefone</label>
+            <input id="ord-phone" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div class="col-span-2">
+            <label class="block font-semibold mb-1">Observações</label>
+            <input id="ord-notes" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div class="col-span-2 flex gap-2">
+            <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded font-semibold">Salvar Pedido</button>
+            <button type="button" onclick="clearOrderForm()" class="border px-3 py-1.5 rounded">Limpar</button>
+          </div>
+        </form>
+      </details>
+
+      <div class="bg-white rounded shadow overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 border-b uppercase text-slate-500">
+            <tr>
+              <th class="p-2.5">Pedido</th>
+              <th class="p-2.5">Cliente / Endereço</th>
+              <th class="p-2.5">Data / Turno</th>
+              <th class="p-2.5">Janela</th>
+              <th class="p-2.5">Entrega</th>
+              <th class="p-2.5">Valor</th>
+              <th class="p-2.5">Status</th>
+              <th class="p-2.5">Veículo / Viagem / ETA</th>
+              <th class="p-2.5 text-right">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="orders-tbody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== FROTA ==================== -->
+    <section id="tab-fleet" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded shadow space-y-3 text-xs">
+        <div class="border-b pb-2">
+          <h2 class="text-sm font-bold">Veículos (placas)</h2>
+          <p class="text-slate-500">Capacidade, custos e limites vêm do tipo de veículo (aba 3. Veículos). Quando um tipo tem placas cadastradas, o solver usa uma instância por placa ativa disponível no turno, no lugar da "Qtd. Veículos".</p>
+        </div>
+        <form id="fv-form" onsubmit="saveFleetVehicle(event)" class="grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
+          <input type="hidden" id="fv-id" />
+          <div>
+            <label class="block font-semibold mb-1">Placa *</label>
+            <input id="fv-plate" required maxlength="10" class="w-full border rounded px-2 py-1.5 uppercase" placeholder="ABC1D23" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Tipo de veículo *</label>
+            <select id="fv-type" required class="w-full border rounded px-2 py-1.5"></select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Motorista</label>
+            <select id="fv-driver" class="w-full border rounded px-2 py-1.5"></select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Turno</label>
+            <select id="fv-shift" class="w-full border rounded px-2 py-1.5"></select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Modelo</label>
+            <input id="fv-model" class="w-full border rounded px-2 py-1.5" placeholder="Ex: VW Delivery 9.170" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Ano</label>
+            <input id="fv-year" type="number" min="1950" max="2100" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div class="col-span-2 md:col-span-3">
+            <label class="block font-semibold mb-1">Observações</label>
+            <input id="fv-notes" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <label class="flex items-center gap-1.5 font-semibold"><input id="fv-active" type="checkbox" checked /> Ativo</label>
+          <div class="col-span-2 flex gap-2">
+            <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded font-semibold">Salvar Veículo</button>
+            <button type="button" onclick="clearForm('fv')" class="border px-3 py-1.5 rounded">Limpar</button>
+          </div>
+        </form>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left">
+            <thead class="bg-slate-50 border-b uppercase text-slate-500">
+              <tr><th class="p-2">Placa</th><th class="p-2">Tipo</th><th class="p-2">Motorista</th><th class="p-2">Turno</th><th class="p-2">Modelo / Ano</th><th class="p-2">Situação</th><th class="p-2 text-right">Ações</th></tr>
+            </thead>
+            <tbody id="fleet-tbody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid md:grid-cols-3 gap-4">
+        <div class="md:col-span-2 bg-white p-4 rounded shadow space-y-3 text-xs">
+          <h2 class="text-sm font-bold border-b pb-2">Motoristas</h2>
+          <form id="dr-form" onsubmit="saveDriver(event)" class="grid grid-cols-2 md:grid-cols-4 gap-2.5 items-end">
+            <input type="hidden" id="dr-id" />
+            <div class="col-span-2">
+              <label class="block font-semibold mb-1">Nome *</label>
+              <input id="dr-name" required class="w-full border rounded px-2 py-1.5" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">CPF / Documento</label>
+              <input id="dr-document" class="w-full border rounded px-2 py-1.5" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Telefone</label>
+              <input id="dr-phone" class="w-full border rounded px-2 py-1.5" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Nº CNH</label>
+              <input id="dr-license" class="w-full border rounded px-2 py-1.5" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Categoria</label>
+              <select id="dr-category" class="w-full border rounded px-2 py-1.5">
+                <option value="">-</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>AB</option><option>AC</option><option>AD</option><option>AE</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Validade CNH</label>
+              <input id="dr-expiry" type="date" class="w-full border rounded px-2 py-1.5" />
+            </div>
+            <label class="flex items-center gap-1.5 font-semibold"><input id="dr-active" type="checkbox" checked /> Ativo</label>
+            <div class="col-span-2 md:col-span-4 flex gap-2">
+              <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded font-semibold">Salvar Motorista</button>
+              <button type="button" onclick="clearForm('dr')" class="border px-3 py-1.5 rounded">Limpar</button>
+            </div>
+          </form>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left">
+              <thead class="bg-slate-50 border-b uppercase text-slate-500">
+                <tr><th class="p-2">Nome</th><th class="p-2">Documento</th><th class="p-2">CNH</th><th class="p-2">Telefone</th><th class="p-2">Situação</th><th class="p-2 text-right">Ações</th></tr>
+              </thead>
+              <tbody id="drivers-tbody" class="divide-y"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 rounded shadow space-y-3 text-xs">
+          <h2 class="text-sm font-bold border-b pb-2">Turnos</h2>
+          <form id="sh-form" onsubmit="saveShift(event)" class="grid grid-cols-2 gap-2.5 items-end">
+            <input type="hidden" id="sh-id" />
+            <div class="col-span-2">
+              <label class="block font-semibold mb-1">Nome *</label>
+              <input id="sh-name" required class="w-full border rounded px-2 py-1.5" placeholder="Ex: Manhã" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Início</label>
+              <input id="sh-start" type="time" required value="06:00" class="w-full border rounded px-2 py-1.5" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Fim</label>
+              <input id="sh-end" type="time" required value="14:00" class="w-full border rounded px-2 py-1.5" />
+            </div>
+            <label class="flex items-center gap-1.5 font-semibold"><input id="sh-active" type="checkbox" checked /> Ativo</label>
+            <div class="flex gap-2 justify-end">
+              <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded font-semibold">Salvar</button>
+              <button type="button" onclick="clearForm('sh')" class="border px-2 py-1.5 rounded">Limpar</button>
+            </div>
+          </form>
+          <p class="text-slate-500">No planejamento, o turno define o início da jornada dos veículos e limita a jornada à duração do turno.</p>
+          <table class="w-full text-left">
+            <thead class="bg-slate-50 border-b uppercase text-slate-500">
+              <tr><th class="p-2">Turno</th><th class="p-2">Horário</th><th class="p-2 text-right">Ações</th></tr>
+            </thead>
+            <tbody id="shifts-tbody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PLANOS DE ROTA ==================== -->
+    <section id="tab-plans" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded shadow flex flex-wrap items-end gap-3 text-xs">
+        <div>
+          <h2 class="text-sm font-bold">Planos de rota confirmados</h2>
+          <p class="text-slate-500">Cada plano registra placa, motorista, viagem, sequência e ETA de cada pedido.</p>
+        </div>
+        <div class="ml-auto">
+          <label class="block font-semibold mb-1">Filtrar por data</label>
+          <input id="plans-date" type="date" onchange="refreshPlans()" class="border rounded px-2 py-1.5" />
+        </div>
+      </div>
+      <div class="grid md:grid-cols-3 gap-4">
+        <div class="bg-white rounded shadow overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-50 border-b uppercase text-slate-500">
+              <tr><th class="p-2">#</th><th class="p-2">Data / Turno</th><th class="p-2">Pedidos</th><th class="p-2">Veíc. / Viagens</th></tr>
+            </thead>
+            <tbody id="plans-tbody" class="divide-y"></tbody>
+          </table>
+        </div>
+        <div id="plan-detail" class="md:col-span-2 bg-white rounded shadow p-4 text-xs">
+          <p class="text-slate-500">Selecione um plano para ver as rotas por veículo.</p>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== 1. LOCATIONS ==================== -->
     <section id="tab-locations" class="tab-panel hidden space-y-4">
       <div class="bg-white p-4 rounded shadow space-y-3">
@@ -269,7 +625,7 @@
             <input id="loc-tw-end" type="time" value="18:00" class="w-full border rounded px-2 py-1.5" />
           </div>
           <div>
-            <label class="block font-semibold mb-1">Serviço (min)</label>
+            <label class="block font-semibold mb-1" title="Para depósitos: tempo de recarga entre viagens (multi-viagem)">Serviço / Recarga (min)</label>
             <input id="loc-service" type="number" value="10" class="w-full border rounded px-2 py-1.5" />
           </div>
           <div>
@@ -572,6 +928,7 @@
         <h2 class="text-base font-bold">Sobre o VRP Web Solver v3.8</h2>
         <p>Esta aplicação web local em <b>Python (Flask) + HTML/Tailwind + SQLite + Leaflet</b> migra todas as funcionalidades do <b>VRP Spreadsheet Solver v3.8</b> e adiciona seleção explícita de <b>7 funções objetivo</b>.</p>
         <ul class="list-disc pl-5 space-y-1 text-slate-700">
+          <li><b>Pedidos, Frota e Planos de Rota (operação diária):</b> pedidos chegam via API <code>/api/v1/orders</code> ou planilha Excel/CSV e ficam órfãos até a roteirização; cadastro de placas, motoristas e turnos; carga dos órfãos do dia/turno, roteirização com várias viagens por veículo e confirmação do plano (placa, motorista, viagem, sequência e ETA por pedido), com exportação para Excel.</li>
           <li><b>Funções Objetivo Selecionáveis:</b> Maximizar Lucro Líquido, Minimizar Custo Total, Minimizar Distância Total, Minimizar Tempo de Condução, Minimizar Tempo de Jornada Total, Minimizar Número de Veículos e Minimizar Maior Rota (Balanceamento / Makespan).</li>
           <li><b>0. Console & Multilíngue:</b> 8 métodos de distância, 3 de duração, retorno ao depósito (Open, Closed, Multi-Trip), janelas de tempo (Hard/Soft), Backhauls, Warm Start e limite de CPU.</li>
           <li><b>1. Locais:</b> Múltiplos depósitos e clientes com janelas de tempo, tempo de serviço, coleta, entrega, lucro, obrigatoriedade de visita, geocodificação Nominatim (OSM) e ordenação alfabética.</li>
@@ -670,6 +1027,7 @@
       renderSolution(STATE.latest_solution);
       renderHistory();
       updateDirtyBanner();
+      await opsRefresh();
     }
 
     function populateObjectiveSelects() {
@@ -990,7 +1348,7 @@
       tbody.innerHTML = STATE.vehicle_types.map(v => `
         <tr>
           <td class="p-2.5 font-semibold">${v.name}</td>
-          <td class="p-2.5">${v.num_vehicles}</td>
+          <td class="p-2.5">${v.registered_units ? `<span title="Placas ativas cadastradas na aba Frota (substituem a Qtd. Veículos)">${v.registered_units} placa(s)</span>` : v.num_vehicles}</td>
           <td class="p-2.5">${v.capacity}</td>
           <td class="p-2.5">R$ ${Number(v.fixed_cost).toFixed(2)} / R$ ${Number(v.cost_per_unit_distance).toFixed(2)}</td>
           <td class="p-2.5">${v.duration_multiplier}x</td>
@@ -1456,6 +1814,500 @@
     function stopAnimation() {
       if (animTimer) { clearInterval(animTimer); animTimer = null; }
       if (animLayer) animLayer.clearLayers();
+    }
+
+    // ==================== OPERAÇÃO: PEDIDOS, FROTA E PLANOS ====================
+    const OPS = { shifts: [], drivers: [], vehicles: [], orders: [], plans: [], context: null };
+    const STATUS_BADGE = {
+      pending: ["Órfão", "bg-amber-100 text-amber-800"],
+      routed: ["Roteirizado", "bg-sky-100 text-sky-800"],
+      delivered: ["Entregue", "bg-emerald-100 text-emerald-800"],
+      failed: ["Falha", "bg-rose-100 text-rose-800"],
+      cancelled: ["Cancelado", "bg-slate-200 text-slate-600"]
+    };
+
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function todayISO() {
+      const d = new Date();
+      return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return "-";
+      const [y, m, d] = iso.split("-");
+      return `${d}/${m}/${y}`;
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, opts);
+      let data = null;
+      try { data = await res.json(); } catch (e) {}
+      if (!res.ok) {
+        const msg = (data && (data.error || (data.errors && data.errors.map(e => e.error).join("\n")))) || `Erro ${res.status}`;
+        throw new Error(msg);
+      }
+      return data;
+    }
+
+    const jsonOpts = (method, payload) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+
+    async function opsRefresh() {
+      const dateInputs = ["ord-date", "rt-date", "ord-upload-date"];
+      dateInputs.forEach(id => { const el = document.getElementById(id); if (!el.value) el.value = todayISO(); });
+      const [sh, dr, ve] = await Promise.all([
+        api("/api/ops/shifts"), api("/api/ops/drivers"), api("/api/ops/vehicles")
+      ]);
+      OPS.shifts = sh.shifts; OPS.drivers = dr.drivers; OPS.vehicles = ve.vehicles;
+      renderShiftSelects();
+      renderFleet();
+      await Promise.all([refreshOrders(), refreshRoutingContext(), refreshPlans()]);
+    }
+
+    function shiftOptions(emptyLabel) {
+      return `<option value="">${emptyLabel}</option>` +
+        OPS.shifts.filter(s => s.active).map(s => `<option value="${s.id}">${esc(s.name)} (${minsToHHMM(s.start_time)}–${minsToHHMM(s.end_time)})</option>`).join("");
+    }
+
+    function renderShiftSelects() {
+      const keep = id => document.getElementById(id).value;
+      const set = (id, html) => { const v = keep(id); const el = document.getElementById(id); el.innerHTML = html; el.value = v; };
+      set("ord-shift-filter", shiftOptions("Todos os turnos"));
+      set("rt-shift", shiftOptions("Dia inteiro (sem turno)"));
+      set("ord-shift", shiftOptions("Qualquer turno"));
+      set("fv-shift", shiftOptions("Todos os turnos"));
+      const rt = document.getElementById("rt-shift");
+      if (!rt.value && OPS.shifts.length && !rt.dataset.touched) rt.value = OPS.shifts[0].id;
+      rt.onchange = () => { rt.dataset.touched = "1"; };
+      set("fv-type", `<option value="">Selecione...</option>` + STATE.vehicle_types.map(v => `<option value="${v.id}">${esc(v.name)} (cap. ${v.capacity})</option>`).join(""));
+      set("fv-driver", `<option value="">Sem motorista</option>` + OPS.drivers.filter(d => d.active).map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join(""));
+    }
+
+    // ---------- Pedidos ----------
+    let ordersTimer = null;
+    function debouncedRefreshOrders() {
+      clearTimeout(ordersTimer);
+      ordersTimer = setTimeout(refreshOrders, 300);
+    }
+
+    async function refreshOrders() {
+      const date = document.getElementById("ord-date").value;
+      const params = new URLSearchParams();
+      const status = document.getElementById("ord-status-filter").value;
+      const shift = document.getElementById("ord-shift-filter").value;
+      const q = document.getElementById("ord-search").value.trim();
+      // Órfãos: mostra também os atrasados (datas anteriores ainda não roteirizadas)
+      if (date && status === "pending") { params.set("date", "2000-01-01"); params.set("date_to", date); }
+      else if (date) params.set("date", date);
+      if (status) params.set("status", status);
+      if (shift) params.set("shift_id", shift);
+      if (q) params.set("q", q);
+      const [list, summary] = await Promise.all([
+        api(`/api/ops/orders?${params}`),
+        date ? api(`/api/ops/orders/summary?date=${date}`) : Promise.resolve(null)
+      ]);
+      OPS.orders = list.orders;
+      renderOrders(date);
+      renderOrderSummary(summary);
+    }
+
+    function renderOrderSummary(s) {
+      const el = document.getElementById("ord-summary");
+      if (!s) { el.innerHTML = ""; return; }
+      const chip = (label, n, cls) => `<span class="px-2.5 py-1 rounded-full font-semibold ${cls}">${label}: ${n}</span>`;
+      el.innerHTML = [
+        chip("Órfãos do dia", s.pending, "bg-amber-100 text-amber-800"),
+        s.overdue_pending ? chip("Órfãos atrasados", s.overdue_pending, "bg-rose-100 text-rose-800") : "",
+        chip("Roteirizados", s.routed, "bg-sky-100 text-sky-800"),
+        chip("Entregues", s.delivered, "bg-emerald-100 text-emerald-800"),
+        s.failed ? chip("Falhas", s.failed, "bg-rose-100 text-rose-800") : "",
+        s.cancelled ? chip("Cancelados", s.cancelled, "bg-slate-200 text-slate-600") : ""
+      ].join("");
+    }
+
+    function renderOrders(date) {
+      const tbody = document.getElementById("orders-tbody");
+      if (!OPS.orders.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="p-4 text-center text-slate-500">Nenhum pedido encontrado com esses filtros.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = OPS.orders.map(o => {
+        const [label, cls] = STATUS_BADGE[o.status] || [o.status, "bg-slate-100"];
+        const overdue = o.status === "pending" && date && o.delivery_date < date;
+        const tw = o.tw_start_str || o.tw_end_str ? `${o.tw_start_str || "--:--"}–${o.tw_end_str || "--:--"}` : "<span class='text-slate-400'>turno</span>";
+        const route = o.plate || o.vehicle_label
+          ? `<b>${esc(o.plate || o.vehicle_label)}</b>${o.driver_name ? " · " + esc(o.driver_name) : ""}<br><span class="text-slate-500">Viagem ${o.trip_number} · parada ${o.stop_sequence} · ETA ${o.eta_str || "-"}</span>`
+          : "-";
+        const editable = o.status === "pending" || o.status === "failed";
+        const num = esc(JSON.stringify(o.order_number));
+        return `
+          <tr class="${overdue ? 'bg-rose-50' : ''}">
+            <td class="p-2.5 font-mono font-semibold">${esc(o.order_number)}</td>
+            <td class="p-2.5"><div class="font-semibold">${esc(o.customer_name) || "-"}</div><div class="text-slate-500">${esc(o.address)}${o.has_coordinates ? "" : " <span class='text-rose-600 font-semibold'>(sem coordenadas)</span>"}</div></td>
+            <td class="p-2.5">${fmtDate(o.delivery_date)}${overdue ? " <span class='text-rose-600 font-semibold'>atrasado</span>" : ""}<br><span class="text-slate-500">${esc(o.shift_name) || "Qualquer turno"}</span></td>
+            <td class="p-2.5 font-mono">${tw}</td>
+            <td class="p-2.5">${o.delivery_amount}${o.pickup_amount ? ` <span class="text-slate-500">(+${o.pickup_amount} col.)</span>` : ""}</td>
+            <td class="p-2.5">R$ ${Number(o.value).toFixed(2)}</td>
+            <td class="p-2.5"><span class="px-2 py-0.5 rounded-full font-semibold ${cls}">${label}</span></td>
+            <td class="p-2.5">${route}</td>
+            <td class="p-2.5 text-right whitespace-nowrap space-x-2">
+              ${editable ? `<button onclick='editOrder(${num})' class="text-sky-700 hover:underline">Editar</button>` : ""}
+              ${o.status === "routed" ? `<button onclick='setOrderStatus(${num}, "delivered")' class="text-emerald-700 hover:underline">Entregue</button>
+                <button onclick='setOrderStatus(${num}, "failed")' class="text-rose-600 hover:underline">Falha</button>` : ""}
+              ${o.status === "failed" || o.status === "cancelled" ? `<button onclick='setOrderStatus(${num}, "pending")' class="text-amber-700 hover:underline">Reabrir</button>` : ""}
+              ${o.status !== "delivered" && o.status !== "cancelled" ? `<button onclick='cancelOrder(${num})' class="text-rose-600 hover:underline">Cancelar</button>` : ""}
+            </td>
+          </tr>`;
+      }).join("");
+    }
+
+    async function uploadOrders(e) {
+      e.preventDefault();
+      const fileInput = document.getElementById("ord-file");
+      const box = document.getElementById("ord-upload-result");
+      const fd = new FormData();
+      fd.append("file", fileInput.files[0]);
+      fd.append("default_date", document.getElementById("ord-upload-date").value);
+      box.classList.remove("hidden");
+      box.className = "rounded border p-2 max-h-40 overflow-y-auto bg-slate-50";
+      box.textContent = "Importando...";
+      const res = await fetch("/api/ops/orders/import", { method: "POST", body: fd });
+      const data = await res.json();
+      if (data.error) {
+        box.className = "rounded border p-2 max-h-40 overflow-y-auto bg-rose-50 border-rose-200 text-rose-800";
+        box.textContent = data.error;
+        return;
+      }
+      const ok = data.created + data.updated;
+      box.className = `rounded border p-2 max-h-40 overflow-y-auto ${data.errors.length ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"}`;
+      box.innerHTML = `<b>${data.rows_read} linha(s) lida(s):</b> ${data.created} novo(s), ${data.updated} atualizado(s), ${data.errors.length} com erro.` +
+        (data.errors.length ? `<ul class="list-disc pl-4 mt-1">${data.errors.map(er => `<li>Linha ${er.line}${er.order_number ? ` (${esc(er.order_number)})` : ""}: ${esc(er.error)}</li>`).join("")}</ul>` : "");
+      if (ok) { fileInput.value = ""; await refreshOrders(); }
+    }
+
+    function orderFormPayload() {
+      const v = id => document.getElementById(id).value;
+      const num = x => (x === "" ? null : Number(x));
+      return {
+        order_number: v("ord-number").trim(),
+        customer_name: v("ord-customer"),
+        address: v("ord-address"),
+        latitude: num(v("ord-lat")),
+        longitude: num(v("ord-lng")),
+        delivery_date: v("ord-delivery-date") || null,
+        shift: v("ord-shift") ? Number(v("ord-shift")) : null,
+        tw_start: v("ord-tw-start") || null,
+        tw_end: v("ord-tw-end") || null,
+        service_time: num(v("ord-service")),
+        delivery_amount: num(v("ord-delivery")),
+        pickup_amount: num(v("ord-pickup")),
+        value: num(v("ord-value")),
+        must_visit: v("ord-must"),
+        phone: v("ord-phone"),
+        notes: v("ord-notes")
+      };
+    }
+
+    async function saveOrder(e) {
+      e.preventDefault();
+      const payload = orderFormPayload();
+      const editing = document.getElementById("ord-editing").value;
+      try {
+        if (editing) {
+          delete payload.order_number;
+          await api(`/api/ops/orders/${encodeURIComponent(editing)}`, jsonOpts("PATCH", payload));
+        } else {
+          const r = await api("/api/ops/orders", jsonOpts("POST", payload));
+          if (r.errors && r.errors.length) throw new Error(r.errors[0].error);
+          if (r.updated) alert(`Pedido ${payload.order_number} já existia e foi atualizado.`);
+        }
+        clearOrderForm();
+        await refreshOrders();
+      } catch (err) { alert(err.message); }
+    }
+
+    function editOrder(number) {
+      const o = OPS.orders.find(x => x.order_number === number);
+      if (!o) return;
+      const set = (id, val) => { document.getElementById(id).value = val ?? ""; };
+      set("ord-editing", o.order_number);
+      set("ord-number", o.order_number);
+      document.getElementById("ord-number").disabled = true;
+      set("ord-customer", o.customer_name); set("ord-address", o.address);
+      set("ord-lat", o.latitude); set("ord-lng", o.longitude);
+      set("ord-delivery-date", o.delivery_date); set("ord-shift", o.shift_id);
+      set("ord-tw-start", o.tw_start_str); set("ord-tw-end", o.tw_end_str);
+      set("ord-service", o.service_time); set("ord-delivery", o.delivery_amount);
+      set("ord-pickup", o.pickup_amount); set("ord-value", o.value);
+      set("ord-must", o.must_visit === "May be visited" ? "May be visited" : "Must be visited");
+      set("ord-phone", o.phone); set("ord-notes", o.notes);
+      const wrap = document.getElementById("ord-form-wrap");
+      wrap.open = true;
+      wrap.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function clearOrderForm() {
+      document.getElementById("ord-form").reset();
+      document.getElementById("ord-editing").value = "";
+      document.getElementById("ord-number").disabled = false;
+    }
+
+    async function setOrderStatus(number, status) {
+      try {
+        await api(`/api/ops/orders/${encodeURIComponent(number)}`, jsonOpts("PATCH", { status }));
+        await refreshOrders();
+      } catch (err) { alert(err.message); }
+    }
+
+    async function cancelOrder(number) {
+      if (!confirm(`Cancelar o pedido ${number}?`)) return;
+      try {
+        await api(`/api/ops/orders/${encodeURIComponent(number)}`, { method: "DELETE" });
+        await refreshOrders();
+      } catch (err) { alert(err.message); }
+    }
+
+    // ---------- Roteirização ----------
+    async function refreshRoutingContext() {
+      const ctx = await api("/api/ops/routing/context");
+      OPS.context = ctx;
+      const el = document.getElementById("routing-context");
+      if (!ctx.planning_date) {
+        el.innerHTML = `<span class="text-slate-500">Nenhum lote carregado. Escolha a data e o turno e clique em <b>Carregar órfãos</b>.</span>`;
+        return;
+      }
+      const shift = ctx.shift ? `${esc(ctx.shift.name)} (${minsToHHMM(ctx.shift.start_time)}–${minsToHHMM(ctx.shift.end_time)})` : "dia inteiro";
+      const multi = ctx.return_to_depot === "Yes - may do so multiple times";
+      el.innerHTML = `Lote carregado: <b>${fmtDate(ctx.planning_date)}</b> · turno <b>${shift}</b> · <b>${ctx.loaded_pending}</b> órfão(s) de ${ctx.loaded_orders} pedido(s) na planilha.
+        <br>${multi ? "Várias viagens por veículo habilitadas." : "<span class='text-amber-700'>Uma viagem por veículo (Console → retorno ao depósito).</span>"}
+        ${ctx.has_new_solution ? " <span class='text-emerald-700 font-semibold'>Há uma solução nova pronta para confirmar.</span>" : ""}`;
+    }
+
+    async function loadOrdersForRouting() {
+      const payload = {
+        date: document.getElementById("rt-date").value,
+        shift_id: document.getElementById("rt-shift").value || null,
+        include_overdue: document.getElementById("rt-overdue").checked,
+        multi_trip: document.getElementById("rt-multitrip").checked,
+        geocode: document.getElementById("rt-geocode").checked
+      };
+      if (!confirm("Os clientes atuais da aba 1. Locais serão substituídos pelos pedidos órfãos selecionados. Continuar?")) return;
+      const el = document.getElementById("routing-context");
+      el.innerHTML = "Carregando pedidos e calculando distâncias...";
+      try {
+        const r = await api("/api/ops/routing/load", jsonOpts("POST", payload));
+        logMsg(`Lote carregado: ${r.loaded} pedido(s) (${r.date}${r.shift ? " / " + r.shift : ""}), carga total ${r.total_delivery_amount}.`);
+        if (r.warnings.length) alert(r.warnings.join("\n"));
+        if (!r.loaded) alert("Nenhum pedido órfão encontrado para essa data/turno.");
+        await bootstrap();
+      } catch (err) {
+        alert(err.message);
+        await refreshRoutingContext();
+      }
+    }
+
+    async function commitPlan() {
+      try {
+        const r = await api("/api/ops/routing/commit", { method: "POST" });
+        const p = r.plan;
+        let msg = `Plano #${p.id} confirmado: ${p.orders_routed} pedido(s) em ${p.vehicles_used} veículo(s) / ${p.trips} viagem(ns).`;
+        if (r.orphans.length) msg += `\n\n${r.orphans.length} pedido(s) continuam órfãos: ${r.orphans.slice(0, 15).join(", ")}${r.orphans.length > 15 ? "..." : ""}`;
+        alert(msg);
+        logMsg(msg.replace(/\n+/g, " "));
+        await bootstrap();
+        await openPlan(p.id);
+        showTab("plans");
+      } catch (err) { alert(err.message); }
+    }
+
+    // ---------- Planos ----------
+    async function refreshPlans() {
+      const date = document.getElementById("plans-date").value;
+      const r = await api(`/api/ops/plans${date ? "?date=" + date : ""}`);
+      OPS.plans = r.plans;
+      const tbody = document.getElementById("plans-tbody");
+      tbody.innerHTML = OPS.plans.length ? OPS.plans.map(p => `
+        <tr class="hover:bg-slate-50 cursor-pointer" onclick="openPlan(${p.id})">
+          <td class="p-2 font-mono">${p.id}</td>
+          <td class="p-2">${fmtDate(p.plan_date)}<br><span class="text-slate-500">${esc(p.shift_name) || "Dia inteiro"}</span></td>
+          <td class="p-2">${p.orders_routed}</td>
+          <td class="p-2">${p.vehicles_used} / ${p.trips}</td>
+        </tr>`).join("") : `<tr><td colspan="4" class="p-4 text-center text-slate-500">Nenhum plano confirmado.</td></tr>`;
+    }
+
+    async function openPlan(id) {
+      const p = await api(`/api/ops/plans/${id}`);
+      const el = document.getElementById("plan-detail");
+      const vehicles = p.vehicles.map((v, i) => `
+        <div class="border rounded">
+          <div class="px-3 py-2 bg-slate-50 border-b flex items-center gap-2">
+            <span class="inline-block w-3 h-3 rounded-full" style="background:${COLORS[i % COLORS.length]}"></span>
+            <b>${esc(v.plate || v.vehicle_label)}</b>${v.driver_name ? ` · ${esc(v.driver_name)}` : ""}
+            <span class="ml-auto text-slate-500">${v.trips.length} viagem(ns) · ${v.trips.reduce((a, t) => a + t.stops.length, 0)} entrega(s)</span>
+          </div>
+          ${v.trips.map(t => `
+            <div class="px-3 py-2">
+              <div class="font-semibold text-slate-600 mb-1">Viagem ${t.trip_number} — carga ${t.load}</div>
+              <table class="w-full table-fixed">
+                ${t.stops.map(s => {
+                  const [label, cls] = STATUS_BADGE[s.status] || [s.status, ""];
+                  return `<tr class="border-t">
+                    <td class="py-1 pr-2 w-8 text-slate-500">${s.stop_sequence}</td>
+                    <td class="py-1 pr-2 font-mono w-14">${s.eta_str || "-"}</td>
+                    <td class="py-1 pr-2 font-mono font-semibold w-24 truncate">${esc(s.order_number)}</td>
+                    <td class="py-1 pr-2">${esc(s.customer_name)}<div class="text-slate-500">${esc(s.address)}</div></td>
+                    <td class="py-1 pr-2 text-right w-14">${s.delivery_amount}</td>
+                    <td class="py-1 text-right w-28"><span class="px-2 py-0.5 rounded-full ${cls}">${label}</span></td>
+                  </tr>`;
+                }).join("")}
+              </table>
+            </div>`).join("")}
+        </div>`).join("");
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2 border-b pb-2 mb-3">
+          <h3 class="text-sm font-bold">Plano #${p.id} — ${fmtDate(p.plan_date)} · ${esc(p.shift_name) || "Dia inteiro"}</h3>
+          <span class="text-slate-500">${p.orders_routed} pedidos · ${p.vehicles_used} veículos · ${p.trips} viagens · ${p.total_distance} km · R$ ${Number(p.total_cost).toFixed(2)}</span>
+          <div class="ml-auto flex gap-2">
+            <a href="/api/ops/plans/${p.id}/export.xlsx" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded font-semibold">Exportar Excel</a>
+            <button onclick="undoPlan(${p.id})" class="border border-rose-300 text-rose-700 px-3 py-1.5 rounded font-semibold hover:bg-rose-50">Desfazer plano</button>
+          </div>
+        </div>
+        <div class="space-y-3">${vehicles || "<p class='text-slate-500'>Plano sem paradas.</p>"}</div>`;
+    }
+
+    async function undoPlan(id) {
+      if (!confirm(`Desfazer o plano #${id}? Os pedidos ainda não entregues voltam a ser órfãos.`)) return;
+      try {
+        const r = await api(`/api/ops/plans/${id}`, { method: "DELETE" });
+        logMsg(`Plano #${id} desfeito: ${r.released_orders} pedido(s) voltaram a ser órfãos.`);
+        document.getElementById("plan-detail").innerHTML = `<p class="text-slate-500">Plano #${id} desfeito.</p>`;
+        await bootstrap();
+      } catch (err) { alert(err.message); }
+    }
+
+    // ---------- Frota: veículos, motoristas, turnos ----------
+    function renderFleet() {
+      const active = a => a ? `<span class="text-emerald-700 font-semibold">Ativo</span>` : `<span class="text-slate-400">Inativo</span>`;
+      document.getElementById("fleet-tbody").innerHTML = OPS.vehicles.length ? OPS.vehicles.map(v => `
+        <tr>
+          <td class="p-2 font-mono font-semibold">${esc(v.plate)}</td>
+          <td class="p-2">${esc(v.vehicle_type_name) || "<span class='text-rose-600'>sem tipo</span>"}</td>
+          <td class="p-2">${esc(v.driver_name) || "-"}</td>
+          <td class="p-2">${esc(v.shift_name) || "Todos"}</td>
+          <td class="p-2">${esc(v.model) || "-"}${v.year ? " / " + v.year : ""}</td>
+          <td class="p-2">${active(v.active)}</td>
+          <td class="p-2 text-right space-x-2">
+            <button onclick="editFleetVehicle(${v.id})" class="text-sky-700 hover:underline">Editar</button>
+            <button onclick="deleteResource('vehicles', ${v.id}, ${esc(JSON.stringify("a placa " + v.plate))})" class="text-rose-600 hover:underline">Excluir</button>
+          </td>
+        </tr>`).join("") : `<tr><td colspan="7" class="p-3 text-center text-slate-500">Nenhuma placa cadastrada — o solver usa a "Qtd. Veículos" de cada tipo.</td></tr>`;
+
+      document.getElementById("drivers-tbody").innerHTML = OPS.drivers.map(d => `
+        <tr>
+          <td class="p-2 font-semibold">${esc(d.name)}</td>
+          <td class="p-2">${esc(d.document) || "-"}</td>
+          <td class="p-2">${[esc(d.license_number), d.license_category ? "cat. " + esc(d.license_category) : ""].filter(Boolean).join(" · ") || "-"}${d.license_expiry ? `<br><span class="${d.license_expiry < todayISO() ? 'text-rose-600 font-semibold' : 'text-slate-500'}">val. ${fmtDate(d.license_expiry)}</span>` : ""}</td>
+          <td class="p-2">${esc(d.phone) || "-"}</td>
+          <td class="p-2">${active(d.active)}</td>
+          <td class="p-2 text-right space-x-2">
+            <button onclick="editDriver(${d.id})" class="text-sky-700 hover:underline">Editar</button>
+            <button onclick="deleteResource('drivers', ${d.id}, ${esc(JSON.stringify("o motorista " + d.name))})" class="text-rose-600 hover:underline">Excluir</button>
+          </td>
+        </tr>`).join("");
+
+      document.getElementById("shifts-tbody").innerHTML = OPS.shifts.map(s => `
+        <tr>
+          <td class="p-2 font-semibold">${esc(s.name)}${s.active ? "" : " <span class='text-slate-400'>(inativo)</span>"}</td>
+          <td class="p-2 font-mono">${minsToHHMM(s.start_time)}–${minsToHHMM(s.end_time)}</td>
+          <td class="p-2 text-right space-x-2">
+            <button onclick="editShift(${s.id})" class="text-sky-700 hover:underline">Editar</button>
+            <button onclick="deleteResource('shifts', ${s.id}, ${esc(JSON.stringify("o turno " + s.name))})" class="text-rose-600 hover:underline">Excluir</button>
+          </td>
+        </tr>`).join("");
+    }
+
+    function clearForm(prefix) {
+      const form = document.getElementById(`${prefix}-form`);
+      form.reset();
+      document.getElementById(`${prefix}-id`).value = "";
+    }
+
+    async function saveResource(name, prefix, payload) {
+      const id = document.getElementById(`${prefix}-id`).value;
+      try {
+        await api(id ? `/api/ops/${name}/${id}` : `/api/ops/${name}`, jsonOpts(id ? "PUT" : "POST", payload));
+        clearForm(prefix);
+        await opsRefresh();
+        if (name === "vehicles") await bootstrap();
+      } catch (err) { alert(err.message); }
+    }
+
+    async function deleteResource(name, id, label) {
+      if (!confirm(`Excluir ${label}?`)) return;
+      try {
+        await api(`/api/ops/${name}/${id}`, { method: "DELETE" });
+        await opsRefresh();
+        if (name === "vehicles") await bootstrap();
+      } catch (err) { alert(err.message); }
+    }
+
+    function saveFleetVehicle(e) {
+      e.preventDefault();
+      const v = id => document.getElementById(id).value;
+      saveResource("vehicles", "fv", {
+        plate: v("fv-plate"), vehicle_type_id: v("fv-type"), driver_id: v("fv-driver") || null,
+        shift_id: v("fv-shift") || null, model: v("fv-model"), year: v("fv-year") || null,
+        notes: v("fv-notes"), active: document.getElementById("fv-active").checked
+      });
+    }
+
+    function editFleetVehicle(id) {
+      const x = OPS.vehicles.find(v => v.id === id);
+      if (!x) return;
+      const set = (k, val) => { document.getElementById(k).value = val ?? ""; };
+      set("fv-id", x.id); set("fv-plate", x.plate); set("fv-type", x.vehicle_type_id); set("fv-driver", x.driver_id);
+      set("fv-shift", x.shift_id); set("fv-model", x.model); set("fv-year", x.year); set("fv-notes", x.notes);
+      document.getElementById("fv-active").checked = !!x.active;
+    }
+
+    function saveDriver(e) {
+      e.preventDefault();
+      const v = id => document.getElementById(id).value;
+      saveResource("drivers", "dr", {
+        name: v("dr-name"), document: v("dr-document"), phone: v("dr-phone"), license_number: v("dr-license"),
+        license_category: v("dr-category"), license_expiry: v("dr-expiry") || null,
+        active: document.getElementById("dr-active").checked
+      });
+    }
+
+    function editDriver(id) {
+      const x = OPS.drivers.find(d => d.id === id);
+      if (!x) return;
+      const set = (k, val) => { document.getElementById(k).value = val ?? ""; };
+      set("dr-id", x.id); set("dr-name", x.name); set("dr-document", x.document); set("dr-phone", x.phone);
+      set("dr-license", x.license_number); set("dr-category", x.license_category); set("dr-expiry", x.license_expiry);
+      document.getElementById("dr-active").checked = !!x.active;
+    }
+
+    function saveShift(e) {
+      e.preventDefault();
+      const v = id => document.getElementById(id).value;
+      saveResource("shifts", "sh", {
+        name: v("sh-name"), start_time: v("sh-start"), end_time: v("sh-end"),
+        active: document.getElementById("sh-active").checked
+      });
+    }
+
+    function editShift(id) {
+      const x = OPS.shifts.find(s => s.id === id);
+      if (!x) return;
+      document.getElementById("sh-id").value = x.id;
+      document.getElementById("sh-name").value = x.name;
+      document.getElementById("sh-start").value = minsToHHMM(x.start_time);
+      document.getElementById("sh-end").value = minsToHHMM(x.end_time);
+      document.getElementById("sh-active").checked = !!x.active;
     }
 
     bootstrap();

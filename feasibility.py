@@ -319,12 +319,19 @@ def evaluate_route(stop_ids, vt, loc_map, dist_map, compat_map, settings):
         if sub_delivery < -1e-6:
             issues.append(f"Entrega subtrativa negativa na parada '{loc['name']}'.")
 
-        departure_time = service_start + (0.0 if loc["is_depot"] == 1 else float(loc["service_time"]))
+        if loc["is_depot"] == 1:
+            # Retorno intermediário ao depósito (multi-viagem): aplica o tempo de recarga do depósito
+            is_reload = 0 < idx < len(stop_ids) - 1
+            stop_service = float(loc["service_time"] or 0) if is_reload else 0.0
+        else:
+            stop_service = float(loc["service_time"])
+        departure_time = service_start + stop_service
         working_time = departure_time - work_start
 
         stops_detail.append({
             "stop_index": idx,
             "location_id": lid,
+            "order_id": loc.get("order_id"),
             "name": loc["name"],
             "is_depot": bool(loc["is_depot"]),
             "lat": loc["latitude"],
@@ -430,6 +437,9 @@ def check_full_solution(routes_input, locations, distances, vehicle_types, compa
         evaluated_routes.append({
             "vehicle_label": r.get("vehicle_label", vt["name"]),
             "vehicle_type_id": vt["id"],
+            "vehicle_id": r.get("vehicle_id"),
+            "plate": r.get("plate", ""),
+            "driver_name": r.get("driver_name", ""),
             "vehicle_type_name": vt["name"],
             "capacity": vt["capacity"],
             "stop_ids": stop_ids,

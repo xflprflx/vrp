@@ -19,6 +19,22 @@ def build_empty_fleet(vehicle_types, locations):
     for vt in vehicle_types:
         sd = vt["start_depot_id"] or default_depot
         rd = vt["return_depot_id"] or sd
+        units = vt.get("units")
+        if units is not None:
+            # Frota cadastrada: uma instância por placa disponível (com motorista vinculado)
+            for u in units:
+                label = u["plate"] + (f" · {u['driver_name']}" if u.get("driver_name") else "")
+                fleet.append({
+                    "vehicle_label": label,
+                    "vehicle_type_id": vt["id"],
+                    "vehicle_id": u["id"],
+                    "plate": u["plate"],
+                    "driver_name": u.get("driver_name") or "",
+                    "start_depot_id": sd,
+                    "return_depot_id": rd,
+                    "stop_ids": [],
+                })
+            continue
         for idx in range(1, int(vt["num_vehicles"]) + 1):
             fleet.append({
                 "vehicle_label": f"{vt['name']} #{idx}",
@@ -248,8 +264,12 @@ def solve_vrp_lns(locations, distances, vehicle_types, compatibility, settings, 
     fleet = build_empty_fleet(vehicle_types, locations)
     if use_warm:
         for i, wr in enumerate(warm_start_routes):
-            if i < len(fleet) and wr.get("vehicle_type_id") == fleet[i]["vehicle_type_id"]:
-                fleet[i]["stop_ids"] = list(wr.get("stop_ids", []))
+            if (
+                i < len(fleet)
+                and wr.get("vehicle_type_id") == fleet[i]["vehicle_type_id"]
+                and wr.get("vehicle_id") == fleet[i].get("vehicle_id")
+            ):
+                fleet[i]["stop_ids"] = [lid for lid in wr.get("stop_ids", []) if lid in loc_map]
         visited = {lid for r in fleet for lid in r["stop_ids"] if lid in loc_map and loc_map[lid]["is_depot"] == 0}
         remaining = [cid for cid in all_elig_customers if cid not in visited]
         repair_solution(fleet, remaining, loc_map, dist_map, vt_map, compat_map, settings, randomize=False)

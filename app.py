@@ -15,9 +15,15 @@ from external_solver import run_external_solver
 from feasibility import OBJECTIVE_META, check_full_solution
 from geo_service import batch_geocode_locations, populate_distance_matrix
 from i18n import TRANSLATIONS
+from operations import apply_fleet
+from ops_api import bp as ops_bp
 from solver import solve_vrp_lns
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # uploads de planilhas até 20 MB
+# Interface web local e API de integração (token opcional via VRP_API_TOKEN) compartilham as mesmas rotas
+app.register_blueprint(ops_bp, url_prefix="/api/ops", name="api_ops")
+app.register_blueprint(ops_bp, url_prefix="/api/v1", name="api_v1")
 
 SOLVER_STATE = {
     "running": False,
@@ -29,12 +35,18 @@ SOLVER_STATE = {
 }
 
 
-def load_full_problem(conn):
-    """Carrega todos os dados do problema a partir do SQLite."""
+def load_full_problem(conn, effective_fleet=True):
+    """
+    Carrega todos os dados do problema a partir do SQLite.
+    effective_fleet=True substitui a quantidade de veículos pelas placas cadastradas/disponíveis no turno
+    de planejamento (usado pelo solver e pela verificação de viabilidade).
+    """
     settings = get_settings(conn)
     locations = [dict(r) for r in conn.execute("SELECT * FROM locations ORDER BY is_depot DESC, id ASC").fetchall()]
     distances = [dict(r) for r in conn.execute("SELECT * FROM distances").fetchall()]
     vehicle_types = [dict(r) for r in conn.execute("SELECT * FROM vehicle_types ORDER BY id ASC").fetchall()]
+    if effective_fleet:
+        vehicle_types = apply_fleet(conn, vehicle_types, settings)
     compatibility = [dict(r) for r in conn.execute("SELECT * FROM vehicle_compatibility").fetchall()]
     return settings, locations, distances, vehicle_types, compatibility
 
@@ -49,7 +61,15 @@ def index():
 def bootstrap():
     """Retorna todo o estado inicial da aplicação em uma única chamada."""
     with get_connection() as conn:
-        settings, locations, distances, vehicle_types, compatibility = load_full_problem(conn)
+        settings, locations, distances, vehicle_types, compatibility = load_full_problem(conn, effective_fleet=False)
+        fleet_counts = {
+            r["vehicle_type_id"]: r["n"]
+            for r in conn.execute(
+                "SELECT vehicle_type_id, COUNT(*) AS n FROM vehicles WHERE active = 1 GROUP BY vehicle_type_id"
+            ).fetchall()
+        }
+        for vt in vehicle_types:
+            vt["registered_units"] = fleet_counts.get(vt["id"], 0)
         latest = get_latest_solution(conn)
         history = [
             dict(r)
