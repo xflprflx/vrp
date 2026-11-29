@@ -596,7 +596,10 @@ def list_fleet_units(conn):
     ]
 
 
-def apply_fleet(conn, vehicle_types, settings):
+_FROM_SETTINGS = object()
+
+
+def apply_fleet(conn, vehicle_types, settings, shift=_FROM_SETTINGS):
     """
     Converte os tipos de veículo na frota efetiva para o solver:
       - Tipos com placas cadastradas usam uma instância por placa ativa e disponível no turno
@@ -604,7 +607,8 @@ def apply_fleet(conn, vehicle_types, settings):
       - Com um turno de planejamento ativo, o início da jornada e o limite de jornada respeitam o turno.
     """
     units = list_fleet_units(conn)
-    shift = get_shift(conn, settings.get("planning_shift_id"))
+    if shift is _FROM_SETTINGS:
+        shift = get_shift(conn, settings.get("planning_shift_id"))
     effective = []
     for vt in vehicle_types:
         vt = dict(vt)
@@ -627,6 +631,116 @@ def apply_fleet(conn, vehicle_types, settings):
 # ============================================================
 # Carga dos pedidos órfãos na planilha de locais (pré-roteirização)
 # ============================================================
+def eligible_orders(conn, date, shift, include_overdue=True, order_numbers=None):
+    """Pedidos órfãos que entram na roteirização da data/turno (sem turno = qualquer turno)."""
+    where = ["status = 'pending'", "(delivery_date = ? OR (? AND delivery_date < ?))"]
+    params = [date, 1 if include_overdue else 0, date]
+    if shift:
+        where.append("(shift_id IS NULL OR shift_id = ?)")
+        params.append(shift["id"])
+    if order_numbers:
+        where.append(f"order_number IN ({', '.join('?' for _ in order_numbers)})")
+        params += list(order_numbers)
+    return [dict(r) for r in conn.execute(
+        f"SELECT * FROM orders WHERE {' AND '.join(where)} ORDER BY delivery_date, order_number", params
+    ).fetchall()]
+
+
+def routing_preview(conn, date, shift_id=None, include_overdue=True):
+    """
+    Conferência antes de roteirizar: pedidos elegíveis, pendências de endereço, frota disponível
+    no turno, capacidade e conflitos de horário do depósito. 'blockers' impedem a roteirização.
+    """
+    date = parse_date(date, "data")
+    if not date:
+        raise ValidationError("Informe a data da operação.")
+    shift = get_shift(conn, shift_id)
+    settings = get_settings(conn)
+    orders = eligible_orders(conn, date, shift, include_overdue)
+
+    no_coords = [o for o in orders if o["latitude"] is None or o["longitude"] is None]
+    no_address = [o["order_number"] for o in no_coords if not (o["address"] or "").strip()]
+    total_load = sum(float(o["delivery_amount"]) for o in orders)
+    max_order = max((float(o["delivery_amount"]) for o in orders), default=0.0)
+
+    raw_vts = [dict(r) for r in conn.execute("SELECT * FROM vehicle_types ORDER BY id").fetchall()]
+    vts = apply_fleet(conn, raw_vts, settings, shift=shift)
+    depots = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM locations WHERE is_depot = 1").fetchall()}
+    default_depot = min(depots) if depots else None
+
+    fleet, used_depots = [], set()
+    for vt in vts:
+        count = int(vt["num_vehicles"])
+        if count <= 0:
+            continue
+        depot_id = vt["start_depot_id"] or default_depot
+        used_depots.add(depot_id)
+        used_depots.add(vt["return_depot_id"] or depot_id)
+        fleet.append({
+            "vehicle_type": vt["name"], "capacity": float(vt["capacity"]), "count": count,
+            "registered": vt.get("units") is not None,
+            "units": vt.get("units") or [],
+            "depot": depots.get(depot_id, {}).get("name"),
+        })
+    vehicles = sum(f["count"] for f in fleet)
+    capacity_per_round = sum(f["capacity"] * f["count"] for f in fleet)
+    max_capacity = max((f["capacity"] for f in fleet), default=0.0)
+
+    blockers, warnings = [], []
+    if not depots:
+        blockers.append("Nenhum depósito cadastrado (Cadastros → Depósitos).")
+    if not vehicles:
+        blockers.append("Nenhum veículo disponível neste turno (Cadastros → Veículos).")
+    if not orders:
+        blockers.append("Não há pedidos órfãos para esta data/turno.")
+    if no_address:
+        warnings.append(f"{len(no_address)} pedido(s) sem endereço nem coordenadas ficarão órfãos: "
+                        + ", ".join(no_address[:10]) + ("..." if len(no_address) > 10 else ""))
+    if max_order > max_capacity > 0:
+        big = [o["order_number"] for o in orders if float(o["delivery_amount"]) > max_capacity]
+        warnings.append(f"{len(big)} pedido(s) excedem a capacidade do maior veículo ({max_capacity:g}): "
+                        + ", ".join(big[:10]))
+    if shift:
+        start, end = shift_window(shift)
+        for d_id in sorted(x for x in used_depots if x in depots):
+            d = depots[d_id]
+            if d["tw_start"] > start:
+                warnings.append(f"O depósito '{d['name']}' abre às {format_minutes(d['tw_start'])}, depois do início do "
+                                f"turno ({format_minutes(start)}): os veículos só saem a partir desse horário.")
+            if d["tw_end"] < end:
+                warnings.append(f"O depósito '{d['name']}' fecha às {format_minutes(d['tw_end'])}, antes do fim do turno "
+                                f"({format_minutes(end)}): todas as viagens precisam voltar até esse horário.")
+            if d["tw_end"] <= start:
+                blockers.append(f"O depósito '{d['name']}' já está fechado durante o turno "
+                                f"({format_minutes(d['tw_start'])}–{format_minutes(d['tw_end'])}).")
+
+    manual_customers = conn.execute(
+        "SELECT COUNT(*) FROM locations WHERE is_depot = 0 AND order_id IS NULL"
+    ).fetchone()[0]
+    plans = conn.execute(
+        "SELECT COUNT(*) FROM route_plans WHERE plan_date = ? AND COALESCE(shift_id, 0) = ?",
+        (date, shift["id"] if shift else 0),
+    ).fetchone()[0]
+    return {
+        "date": date,
+        "shift": shift,
+        "orders": len(orders),
+        "orders_today": sum(1 for o in orders if o["delivery_date"] == date),
+        "orders_overdue": sum(1 for o in orders if o["delivery_date"] < date),
+        "to_geocode": len(no_coords) - len(no_address),
+        "without_address": len(no_address),
+        "total_load": round(total_load, 2),
+        "vehicles": vehicles,
+        "capacity_per_round": round(capacity_per_round, 2),
+        "rounds_needed": round(total_load / capacity_per_round, 1) if capacity_per_round else None,
+        "fleet": fleet,
+        "manual_customers": manual_customers,
+        "existing_plans": plans,
+        "blockers": blockers,
+        "warnings": warnings,
+    }
+
+
 def load_orders_for_routing(conn, date, shift_id=None, include_overdue=True, replace_customers=True,
                             multi_trip=True, geocode=True, order_numbers=None):
     date = parse_date(date, "data")
@@ -638,17 +752,7 @@ def load_orders_for_routing(conn, date, shift_id=None, include_overdue=True, rep
     if not conn.execute("SELECT COUNT(*) FROM locations WHERE is_depot = 1").fetchone()[0]:
         raise ValidationError("Cadastre ao menos um depósito na aba 1. Locais antes de roteirizar.")
 
-    where = ["status = 'pending'", "(delivery_date = ? OR (? AND delivery_date < ?))"]
-    params = [date, 1 if include_overdue else 0, date]
-    if shift:
-        where.append("(shift_id IS NULL OR shift_id = ?)")
-        params.append(shift["id"])
-    if order_numbers:
-        where.append(f"order_number IN ({', '.join('?' for _ in order_numbers)})")
-        params += list(order_numbers)
-    orders = [dict(r) for r in conn.execute(
-        f"SELECT * FROM orders WHERE {' AND '.join(where)} ORDER BY delivery_date, order_number", params
-    ).fetchall()]
+    orders = eligible_orders(conn, date, shift, include_overdue, order_numbers)
 
     warnings, skipped = [], []
     ready = []
@@ -825,6 +929,96 @@ def commit_plan(conn):
         ).fetchall()
     ]
     return {"plan": get_plan(conn, plan_id), "orphans": orphans, "skipped": skipped}
+
+
+def _pending_solution(conn, settings):
+    latest = get_latest_solution(conn)
+    floor = int(settings.get("planning_solution_floor") or 0)
+    if not settings.get("planning_date") or not latest or latest["id"] <= floor:
+        return None
+    return latest
+
+
+def routing_review(conn):
+    """Resultado da última roteirização ainda não confirmada, organizado por veículo e viagem."""
+    settings = get_settings(conn)
+    shift = get_shift(conn, settings.get("planning_shift_id"))
+    base = {"planning_date": settings.get("planning_date") or None, "shift": shift}
+    latest = _pending_solution(conn, settings)
+    if not latest:
+        return {**base, "pending": False}
+
+    loaded = {
+        r["location_id"]: dict(r)
+        for r in conn.execute(
+            """SELECT l.id AS location_id, o.id, o.order_number, o.customer_name, o.address, o.delivery_amount,
+                      o.pickup_amount, o.must_visit, o.status, o.tw_start, o.tw_end
+               FROM locations l JOIN orders o ON o.id = l.order_id"""
+        ).fetchall()
+    }
+    data = latest["data"]
+    vehicles, routed = [], set()
+    for route in data["routes"]:
+        trips = {}
+        for trip, seq, s in _split_trips(route.get("stops", [])):
+            o = loaded.get(s["location_id"])
+            if not o or o["status"] != "pending":
+                continue
+            routed.add(o["id"])
+            trips.setdefault(trip, []).append({
+                "sequence": seq, "order_number": o["order_number"], "customer_name": o["customer_name"],
+                "address": o["address"], "delivery_amount": o["delivery_amount"], "eta": s["arrival_str"],
+                "departure": s["departure_str"], "lat": s["lat"], "lng": s["lng"],
+            })
+        if not trips:
+            continue
+        vehicles.append({
+            "vehicle_label": route["vehicle_label"], "plate": route.get("plate") or "",
+            "driver_name": route.get("driver_name") or "", "vehicle_type": route.get("vehicle_type_name"),
+            "capacity": route.get("capacity"), "distance": route.get("distance"), "cost": route.get("cost"),
+            "start": route["stops"][0]["departure_str"] if route.get("stops") else None,
+            "end": route["stops"][-1]["arrival_str"] if route.get("stops") else None,
+            "path": [[s["lat"], s["lng"]] for s in route.get("stops", [])],
+            "trips": [
+                {"trip_number": n, "stops": stops, "load": round(sum(x["delivery_amount"] for x in stops), 2)}
+                for n, stops in sorted(trips.items())
+            ],
+        })
+
+    orphans = []
+    for o in loaded.values():
+        if o["status"] != "pending" or o["id"] in routed:
+            continue
+        reason = ("Opcional: não compensou incluir" if o["must_visit"] == "May be visited"
+                  else "Sem veículo com capacidade/horário disponível")
+        orphans.append({"order_number": o["order_number"], "customer_name": o["customer_name"],
+                        "delivery_amount": o["delivery_amount"], "reason": reason})
+    orphans.sort(key=lambda x: x["order_number"])
+    depots = [{"name": r["name"], "lat": r["latitude"], "lng": r["longitude"]}
+              for r in conn.execute("SELECT * FROM locations WHERE is_depot = 1").fetchall()]
+    return {
+        **base,
+        "pending": True,
+        "solution_id": latest["id"],
+        "objective_label": data.get("objective_label"),
+        "orders_routed": len(routed),
+        "orphans": orphans,
+        "vehicles": vehicles,
+        "vehicles_used": len(vehicles),
+        "trips": sum(len(v["trips"]) for v in vehicles),
+        "total_distance": round(sum(v["distance"] or 0 for v in vehicles), 2),
+        "total_cost": round(sum(v["cost"] or 0 for v in vehicles), 2),
+        "depots": depots,
+        # Pedidos não atendidos já aparecem em 'orphans'; aqui ficam apenas outros alertas
+        "warnings": [i for i in data.get("issues", []) if "(visitas atuais: 0)" not in i],
+    }
+
+
+def discard_routing(conn):
+    """Descarta o resultado não confirmado: os pedidos continuam órfãos."""
+    latest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM solutions").fetchone()[0]
+    update_settings({"planning_solution_floor": str(latest)}, conn)
+    return {"status": "discarded"}
 
 
 def list_plans(conn, date=None, limit=50):

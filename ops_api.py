@@ -20,6 +20,7 @@ from operations import (
     build_orders_template,
     commit_plan,
     delete_order,
+    discard_routing,
     export_plan_xlsx,
     get_order,
     get_plan,
@@ -33,6 +34,8 @@ from operations import (
     parse_date,
     parse_time_minutes,
     patch_order,
+    routing_preview,
+    routing_review,
     undo_plan,
     upsert_orders,
 )
@@ -220,6 +223,29 @@ def api_routing_load():
             order_numbers=d.get("order_numbers") or None,
         )
     return jsonify(result)
+
+
+@bp.route("/routing/preview", methods=["GET"])
+def api_routing_preview():
+    with get_connection() as conn:
+        return jsonify(routing_preview(
+            conn,
+            date=request.args.get("date"),
+            shift_id=request.args.get("shift_id") or None,
+            include_overdue=request.args.get("include_overdue", "1") not in ("0", "false"),
+        ))
+
+
+@bp.route("/routing/review", methods=["GET"])
+def api_routing_review():
+    with get_connection() as conn:
+        return jsonify(routing_review(conn))
+
+
+@bp.route("/routing/discard", methods=["POST"])
+def api_routing_discard():
+    with get_connection() as conn:
+        return jsonify(discard_routing(conn))
 
 
 @bp.route("/routing/commit", methods=["POST"])

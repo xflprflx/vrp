@@ -32,6 +32,8 @@
         <option value="English">English</option>
         <option value="Español">Español</option>
       </select>
+      <button id="adv-toggle" onclick="toggleAdvanced()" class="border border-slate-600 hover:bg-slate-800 text-xs font-semibold px-3 py-1.5 rounded">Modo avançado</button>
+      <div id="adv-ribbon" class="hidden flex flex-wrap items-center gap-2">
       <button onclick="openSolveModal('internal')" id="btn-ribbon-solve" class="bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold px-3 py-1.5 rounded shadow">
         6.1 Executar Solver LNS
       </button>
@@ -44,6 +46,7 @@
       <button onclick="resetWorkbook(true)" id="btn-ribbon-reset" class="bg-rose-700 hover:bg-rose-600 text-xs font-semibold px-3 py-1.5 rounded shadow">
         0. Resetar (Exemplo)
       </button>
+      </div>
     </div>
   </header>
 
@@ -64,24 +67,29 @@
   </div>
 
   <!-- NAVIGATION TABS -->
-  <nav class="bg-white border-b px-5 flex flex-wrap gap-1 text-xs font-semibold">
-    <button onclick="showTab('console')" class="tab-btn px-3 py-3 border-b-2 border-slate-900 text-slate-900" data-tab="console">0. Console</button>
+  <nav class="bg-white border-b px-5 flex flex-wrap gap-1 text-sm font-semibold">
+    <button onclick="showTab('routing')" class="tab-btn px-3 py-3 border-b-2 border-slate-900 text-slate-900" data-tab="routing">Roteirização</button>
     <button onclick="showTab('orders')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="orders">Pedidos</button>
-    <button onclick="showTab('fleet')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="fleet">Frota</button>
     <button onclick="showTab('plans')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="plans">Planos de Rota</button>
-    <button onclick="showTab('locations')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="locations">1. Locais</button>
-    <button onclick="showTab('distances')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="distances">2. Distâncias</button>
-    <button onclick="showTab('vehicles')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="vehicles">3. Veículos</button>
-    <button onclick="showTab('compat')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="compat">3.1 Compatibilidade</button>
-    <button onclick="showTab('solution')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="solution">4. Solução</button>
-    <button onclick="showTab('viz')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="viz">5. Visualização</button>
-    <button onclick="showTab('solver')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="solver">6. Solver</button>
-    <button onclick="showTab('info')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="info">Info</button>
+    <button onclick="showTab('fleet')" class="tab-btn px-3 py-3 border-b-2 border-transparent text-slate-500" data-tab="fleet">Cadastros</button>
+  </nav>
+  <!-- Abas técnicas do modelo original (planilha VRP), visíveis apenas no modo avançado -->
+  <nav id="adv-nav" class="hidden bg-slate-50 border-b px-5 flex flex-wrap items-center gap-1 text-xs font-semibold">
+    <span class="text-slate-400 uppercase tracking-wide pr-2">Avançado</span>
+    <button onclick="showTab('console')" class="tab-btn px-3 py-2 border-b-2 border-transparent text-slate-500" data-tab="console">0. Console</button>
+    <button onclick="showTab('locations')" class="tab-btn px-3 py-2 border-b-2 border-transparent text-slate-500" data-tab="locations">1. Locais</button>
+    <button onclick="showTab('distances')" class="tab-btn px-3 py-2 border-b-2 border-transparent text-slate-500" data-tab="distances">2. Distâncias</button>
+    <button onclick="showTab('fleet'); location.hash = 'cad-types'" class="tab-btn px-3 py-2 border-b-2 border-transparent text-slate-500" data-tab="vehicles">3. Veículos</button>
+    <button onclick="showTab('compat')" class="tab-btn px-3 py-2 border-b-2 border-transparent text-slate-500" data-tab="compat">3.1 Compatibilidade</button>
+    <button onclick="showTab('solution')" class="tab-btn px-3 py-2 border-b-2 border-transparent text-slate-500" data-tab="solution">4. Solução</button>
+    <button onclick="showTab('viz')" class="tab-btn px-3 py-2 border-b-2 border-transparent text-slate-500" data-tab="viz">5. Visualização</button>
+    <button onclick="showTab('solver')" class="tab-btn px-3 py-2 border-b-2 border-transparent text-slate-500" data-tab="solver">6. Solver</button>
+    <button onclick="showTab('info')" class="tab-btn px-3 py-2 border-b-2 border-transparent text-slate-500" data-tab="info">Info</button>
   </nav>
 
   <main class="max-w-7xl w-full mx-auto p-5 flex-1">
     <!-- ==================== 0. CONSOLE ==================== -->
-    <section id="tab-console" class="tab-panel space-y-4">
+    <section id="tab-console" class="tab-panel hidden space-y-4">
       <div class="bg-white p-5 rounded shadow space-y-5">
         <div class="flex items-center justify-between border-b pb-3">
           <div>
@@ -234,6 +242,57 @@
       </div>
     </section>
 
+    <!-- ==================== ROTEIRIZAÇÃO (FLUXO GUIADO) ==================== -->
+    <section id="tab-routing" class="tab-panel space-y-4">
+      <div class="bg-white p-4 rounded shadow space-y-3 text-xs">
+        <div class="flex flex-wrap items-end gap-3">
+          <div>
+            <label class="block font-semibold mb-1">Data da operação</label>
+            <input id="rt-date" type="date" onchange="onRoutingSelectionChange()" class="border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Turno</label>
+            <select id="rt-shift" onchange="onRoutingSelectionChange()" class="border rounded px-2 py-1.5"></select>
+          </div>
+          <label class="flex items-center gap-1.5 pb-2"><input id="rt-overdue" type="checkbox" checked onchange="onRoutingSelectionChange()" /> Incluir órfãos de dias anteriores</label>
+          <div class="ml-auto">
+            <label class="block font-semibold mb-1">Prioridade das rotas</label>
+            <select id="rt-objective" onchange="rememberRoutingPrefs()" class="border rounded px-2 py-1.5">
+              <option value="minimize_cost">Menor custo</option>
+              <option value="minimize_distance">Menor distância</option>
+              <option value="minimize_vehicles">Usar menos veículos</option>
+              <option value="minimize_makespan">Equilibrar jornada entre motoristas</option>
+              <option value="minimize_working_time">Menor tempo total de jornada</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Tempo de otimização</label>
+            <select id="rt-time" onchange="rememberRoutingPrefs()" class="border rounded px-2 py-1.5">
+              <option value="10">Rápido (10 s)</option>
+              <option value="30" selected>Normal (30 s)</option>
+              <option value="90">Caprichado (90 s)</option>
+            </select>
+          </div>
+        </div>
+        <details class="text-slate-600">
+          <summary class="cursor-pointer">Opções</summary>
+          <div class="mt-2 space-y-1">
+            <label class="flex items-center gap-1.5"><input id="rt-multitrip" type="checkbox" checked /> Permitir várias viagens por veículo no turno (volta ao depósito para recarregar)</label>
+            <label class="flex items-center gap-1.5"><input id="rt-geocode" type="checkbox" checked /> Buscar coordenadas de pedidos que só têm endereço (≈1 s por pedido)</label>
+          </div>
+        </details>
+        <ol id="rt-steps" class="flex flex-wrap gap-2 pt-2 border-t"></ol>
+      </div>
+
+      <div id="rt-pending-banner" class="hidden bg-amber-50 border border-amber-200 text-amber-900 rounded p-3 text-xs"></div>
+      <div id="rt-preview" class="bg-white p-4 rounded shadow text-xs"></div>
+      <div id="rt-progress" class="hidden bg-slate-800 text-white rounded shadow p-4 text-xs space-y-2">
+        <div class="flex items-center justify-between"><span id="rt-progress-label" class="font-semibold"></span><span id="rt-progress-stats" class="font-mono"></span></div>
+        <div class="bg-slate-700 h-2 rounded overflow-hidden"><div id="rt-progress-fill" class="bg-emerald-400 h-2 transition-all duration-300" style="width: 5%"></div></div>
+      </div>
+      <div id="rt-result" class="hidden bg-white p-4 rounded shadow text-xs space-y-3"></div>
+    </section>
+
     <!-- ==================== PEDIDOS (DESTINOS) ==================== -->
     <section id="tab-orders" class="tab-panel hidden space-y-4">
       <div class="bg-white p-4 rounded shadow space-y-3">
@@ -265,10 +324,9 @@
         <div id="ord-summary" class="flex flex-wrap gap-2 text-xs"></div>
       </div>
 
-      <div class="grid md:grid-cols-2 gap-4">
-        <!-- Receber pedidos -->
+              <!-- Receber pedidos -->
         <div class="bg-white p-4 rounded shadow space-y-3 text-xs">
-          <h2 class="text-sm font-bold border-b pb-2">Receber pedidos</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2"><h2 class="text-sm font-bold">Receber pedidos</h2><span class="text-slate-500">Os pedidos ficam órfãos até serem roteirizados na aba <button onclick="showTab('routing')" class="text-sky-700 underline">Roteirização</button>.</span></div>
           <form id="ord-upload-form" onsubmit="uploadOrders(event)" class="space-y-2">
             <label class="block font-semibold">Planilha Excel (.xlsx) ou CSV</label>
             <input id="ord-file" type="file" accept=".xlsx,.xlsm,.csv" required class="block w-full text-xs border rounded p-1.5" />
@@ -299,34 +357,6 @@
             </div>
           </details>
         </div>
-
-        <!-- Roteirização -->
-        <div class="bg-white p-4 rounded shadow space-y-3 text-xs">
-          <h2 class="text-sm font-bold border-b pb-2">Roteirização do turno</h2>
-          <div id="routing-context" class="rounded bg-slate-50 border p-2"></div>
-          <div class="grid grid-cols-2 gap-2 items-end">
-            <div>
-              <label class="block font-semibold mb-1">Data</label>
-              <input id="rt-date" type="date" class="w-full border rounded px-2 py-1.5" />
-            </div>
-            <div>
-              <label class="block font-semibold mb-1">Turno</label>
-              <select id="rt-shift" class="w-full border rounded px-2 py-1.5"></select>
-            </div>
-          </div>
-          <div class="space-y-1">
-            <label class="flex items-center gap-1.5"><input id="rt-overdue" type="checkbox" checked /> Incluir órfãos de datas anteriores</label>
-            <label class="flex items-center gap-1.5"><input id="rt-multitrip" type="checkbox" checked /> Permitir várias rotas por veículo no turno (retorno ao depósito para recarga)</label>
-            <label class="flex items-center gap-1.5"><input id="rt-geocode" type="checkbox" checked /> Geocodificar endereços sem coordenadas (≈1 s por pedido)</label>
-          </div>
-          <div class="flex flex-wrap gap-2 pt-1">
-            <button onclick="loadOrdersForRouting()" class="bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 rounded font-semibold">1) Carregar órfãos</button>
-            <button onclick="openSolveModal('internal')" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded font-semibold">2) Roteirizar (solver)</button>
-            <button onclick="commitPlan()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded font-semibold">3) Confirmar plano</button>
-          </div>
-          <p class="text-slate-500">Carregar substitui os clientes da aba 1. Locais pelos pedidos órfãos (os depósitos são mantidos). Pedidos que não couberem continuam órfãos para o próximo turno.</p>
-        </div>
-      </div>
 
       <!-- Pedido manual -->
       <details id="ord-form-wrap" class="bg-white p-4 rounded shadow text-xs">
@@ -429,10 +459,145 @@
 
     <!-- ==================== FROTA ==================== -->
     <section id="tab-fleet" class="tab-panel hidden space-y-4">
-      <div class="bg-white p-4 rounded shadow space-y-3 text-xs">
+      <div class="bg-white p-3 rounded shadow text-xs flex flex-wrap gap-2 items-center">
+        <span class="font-semibold text-slate-500">Ir para:</span>
+        <a href="#cad-depots" class="text-sky-700 hover:underline">Depósitos</a>
+        <a href="#cad-types" class="text-sky-700 hover:underline">Tipos de veículo</a>
+        <a href="#cad-vehicles" class="text-sky-700 hover:underline">Veículos (placas)</a>
+        <a href="#cad-drivers" class="text-sky-700 hover:underline">Motoristas e turnos</a>
+      </div>
+
+      <div id="cad-depots" class="bg-white p-4 rounded shadow space-y-3 text-xs scroll-mt-4">
+        <div class="border-b pb-2">
+          <h2 class="text-sm font-bold">Depósitos</h2>
+          <p class="text-slate-500">De onde os veículos saem e para onde voltam para recarregar. O horário de funcionamento limita a saída e o retorno das viagens.</p>
+        </div>
+        <form id="dp-form" onsubmit="saveDepot(event)" class="grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
+          <input type="hidden" id="dp-id" />
+          <div class="col-span-2">
+            <label class="block font-semibold mb-1">Nome *</label>
+            <input id="dp-name" required class="w-full border rounded px-2 py-1.5" placeholder="Ex: CD Porto Alegre" />
+          </div>
+          <div class="col-span-2 md:col-span-4">
+            <label class="block font-semibold mb-1">Endereço</label>
+            <input id="dp-address" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Latitude *</label>
+            <input id="dp-lat" type="number" step="any" required class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Longitude *</label>
+            <input id="dp-lng" type="number" step="any" required class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Abre às</label>
+            <input id="dp-open" type="time" value="06:00" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Fecha às</label>
+            <input id="dp-close" type="time" value="22:00" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Recarga entre viagens (min)</label>
+            <input id="dp-reload" type="number" min="0" value="20" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div class="flex gap-2">
+            <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded font-semibold">Salvar</button>
+            <button type="button" onclick="clearForm('dp')" class="border px-2 py-1.5 rounded">Limpar</button>
+          </div>
+        </form>
+        <table class="w-full text-left">
+          <thead class="bg-slate-50 border-b uppercase text-slate-500">
+            <tr><th class="p-2">Depósito</th><th class="p-2">Coordenadas</th><th class="p-2">Funcionamento</th><th class="p-2">Recarga</th><th class="p-2 text-right">Ações</th></tr>
+          </thead>
+          <tbody id="depots-tbody" class="divide-y"></tbody>
+        </table>
+      </div>
+
+      <div id="cad-types" class="bg-white p-4 rounded shadow space-y-3 scroll-mt-4">
+        <div class="border-b pb-2"><h2 class="text-sm font-bold">Tipos de veículo</h2><p class="text-xs text-slate-500">Capacidade, custos, limites de jornada e depósito de cada tipo. As placas (abaixo) herdam esses valores; "Qtd. Veículos" só é usada para tipos sem placas cadastradas.</p></div>
+        <form id="veh-form" onsubmit="saveVehicle(event)" class="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-xs items-end">
+          <input type="hidden" id="veh-id" />
+          <div class="col-span-2">
+            <label class="block font-semibold mb-1">Tipo de Veículo</label>
+            <input id="veh-name" required class="w-full border rounded px-2 py-1.5" placeholder="Ex: Caminhão Toco" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Capacidade</label>
+            <input id="veh-cap" type="number" step="any" required value="60" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Qtd. Veículos</label>
+            <input id="veh-num" type="number" min="1" required value="2" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Custo Fixo (R$)</label>
+            <input id="veh-fixed" type="number" step="any" value="50" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Custo / Dist.</label>
+            <input id="veh-cost-dist" type="number" step="any" value="2.5" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Mult. Duração</label>
+            <input id="veh-dur-mult" type="number" step="any" value="1.0" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Lim. Distância</label>
+            <input id="veh-dist-lim" type="number" step="any" value="300" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Início Jornada</label>
+            <input id="veh-work-start" type="time" value="08:00" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Lim. Condução (min)</label>
+            <input id="veh-drv-lim" type="number" value="360" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Lim. Jornada (min)</label>
+            <input id="veh-wrk-lim" type="number" value="480" class="w-full border rounded px-2 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Depósito Inicial</label>
+            <select id="veh-start-depot" class="w-full border rounded px-2 py-1.5"></select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Depósito Retorno</label>
+            <select id="veh-return-depot" class="w-full border rounded px-2 py-1.5"></select>
+          </div>
+          <div class="col-span-2 flex gap-2">
+            <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded font-semibold">Salvar Tipo</button>
+            <button type="button" onclick="clearVehForm()" class="border px-3 py-1.5 rounded">Limpar</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded shadow overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 border-b uppercase text-slate-500">
+            <tr>
+              <th class="p-2.5">Tipo</th>
+              <th class="p-2.5">Qtd</th>
+              <th class="p-2.5">Cap.</th>
+              <th class="p-2.5">Fixo / Unit.</th>
+              <th class="p-2.5">Mult. Dur.</th>
+              <th class="p-2.5">Lim. Dist.</th>
+              <th class="p-2.5">Início / Cond. / Jorn.</th>
+              <th class="p-2.5">Depósitos (Início → Fim)</th>
+              <th class="p-2.5 text-right">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="vehicles-tbody" class="divide-y"></tbody>
+        </table>
+      </div>
+    
+
+      <div id="cad-vehicles" class="bg-white p-4 rounded shadow space-y-3 text-xs scroll-mt-4">
         <div class="border-b pb-2">
           <h2 class="text-sm font-bold">Veículos (placas)</h2>
-          <p class="text-slate-500">Capacidade, custos e limites vêm do tipo de veículo (aba 3. Veículos). Quando um tipo tem placas cadastradas, o solver usa uma instância por placa ativa disponível no turno, no lugar da "Qtd. Veículos".</p>
+          <p class="text-slate-500">Capacidade, custos e limites vêm do tipo de veículo. Quando um tipo tem placas cadastradas, o solver usa uma instância por placa ativa disponível no turno, no lugar da "Qtd. Veículos".</p>
         </div>
         <form id="fv-form" onsubmit="saveFleetVehicle(event)" class="grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
           <input type="hidden" id="fv-id" />
@@ -480,7 +645,7 @@
         </div>
       </div>
 
-      <div class="grid md:grid-cols-3 gap-4">
+      <div id="cad-drivers" class="grid md:grid-cols-3 gap-4 scroll-mt-4">
         <div class="md:col-span-2 bg-white p-4 rounded shadow space-y-3 text-xs">
           <h2 class="text-sm font-bold border-b pb-2">Motoristas</h2>
           <form id="dr-form" onsubmit="saveDriver(event)" class="grid grid-cols-2 md:grid-cols-4 gap-2.5 items-end">
@@ -711,87 +876,6 @@
       </div>
     </section>
 
-    <!-- ==================== 3. VEHICLES ==================== -->
-    <section id="tab-vehicles" class="tab-panel hidden space-y-4">
-      <div class="bg-white p-4 rounded shadow space-y-3">
-        <h2 class="text-sm font-bold border-b pb-2">3. Tipos de Veículos e Frota Heterogênea</h2>
-        <form id="veh-form" onsubmit="saveVehicle(event)" class="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-xs items-end">
-          <input type="hidden" id="veh-id" />
-          <div class="col-span-2">
-            <label class="block font-semibold mb-1">Tipo de Veículo</label>
-            <input id="veh-name" required class="w-full border rounded px-2 py-1.5" placeholder="Ex: Caminhão Toco" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Capacidade</label>
-            <input id="veh-cap" type="number" step="any" required value="60" class="w-full border rounded px-2 py-1.5" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Qtd. Veículos</label>
-            <input id="veh-num" type="number" min="1" required value="2" class="w-full border rounded px-2 py-1.5" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Custo Fixo (R$)</label>
-            <input id="veh-fixed" type="number" step="any" value="50" class="w-full border rounded px-2 py-1.5" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Custo / Dist.</label>
-            <input id="veh-cost-dist" type="number" step="any" value="2.5" class="w-full border rounded px-2 py-1.5" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Mult. Duração</label>
-            <input id="veh-dur-mult" type="number" step="any" value="1.0" class="w-full border rounded px-2 py-1.5" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Lim. Distância</label>
-            <input id="veh-dist-lim" type="number" step="any" value="300" class="w-full border rounded px-2 py-1.5" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Início Jornada</label>
-            <input id="veh-work-start" type="time" value="08:00" class="w-full border rounded px-2 py-1.5" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Lim. Condução (min)</label>
-            <input id="veh-drv-lim" type="number" value="360" class="w-full border rounded px-2 py-1.5" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Lim. Jornada (min)</label>
-            <input id="veh-wrk-lim" type="number" value="480" class="w-full border rounded px-2 py-1.5" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Depósito Inicial</label>
-            <select id="veh-start-depot" class="w-full border rounded px-2 py-1.5"></select>
-          </div>
-          <div>
-            <label class="block font-semibold mb-1">Depósito Retorno</label>
-            <select id="veh-return-depot" class="w-full border rounded px-2 py-1.5"></select>
-          </div>
-          <div class="col-span-2 flex gap-2">
-            <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded font-semibold">Salvar Veículo</button>
-            <button type="button" onclick="clearVehForm()" class="border px-3 py-1.5 rounded">Limpar</button>
-          </div>
-        </form>
-      </div>
-
-      <div class="bg-white rounded shadow overflow-x-auto">
-        <table class="w-full text-xs text-left">
-          <thead class="bg-slate-50 border-b uppercase text-slate-500">
-            <tr>
-              <th class="p-2.5">Tipo</th>
-              <th class="p-2.5">Qtd</th>
-              <th class="p-2.5">Cap.</th>
-              <th class="p-2.5">Fixo / Unit.</th>
-              <th class="p-2.5">Mult. Dur.</th>
-              <th class="p-2.5">Lim. Dist.</th>
-              <th class="p-2.5">Início / Cond. / Jorn.</th>
-              <th class="p-2.5">Depósitos (Início → Fim)</th>
-              <th class="p-2.5 text-right">Ações</th>
-            </tr>
-          </thead>
-          <tbody id="vehicles-tbody" class="divide-y"></tbody>
-        </table>
-      </div>
-    </section>
-
     <!-- ==================== 3.1 COMPATIBILITY ==================== -->
     <section id="tab-compat" class="tab-panel hidden space-y-4">
       <div class="bg-white p-4 rounded shadow flex flex-wrap items-center justify-between gap-2">
@@ -928,7 +1012,7 @@
         <h2 class="text-base font-bold">Sobre o VRP Web Solver v3.8</h2>
         <p>Esta aplicação web local em <b>Python (Flask) + HTML/Tailwind + SQLite + Leaflet</b> migra todas as funcionalidades do <b>VRP Spreadsheet Solver v3.8</b> e adiciona seleção explícita de <b>7 funções objetivo</b>.</p>
         <ul class="list-disc pl-5 space-y-1 text-slate-700">
-          <li><b>Pedidos, Frota e Planos de Rota (operação diária):</b> pedidos chegam via API <code>/api/v1/orders</code> ou planilha Excel/CSV e ficam órfãos até a roteirização; cadastro de placas, motoristas e turnos; carga dos órfãos do dia/turno, roteirização com várias viagens por veículo e confirmação do plano (placa, motorista, viagem, sequência e ETA por pedido), com exportação para Excel.</li>
+          <li><b>Operação diária (abas principais):</b> <i>Pedidos</i> recebe destinos via API <code>/api/v1/orders</code> ou planilha Excel/CSV, que ficam órfãos até a roteirização; <i>Roteirização</i> confere pedidos e frota do dia/turno, roteiriza com várias viagens por veículo e mostra o resultado para revisão e confirmação; <i>Planos de Rota</i> guarda placa, motorista, viagem, sequência e ETA de cada pedido, com exportação para Excel; <i>Cadastros</i> reúne depósitos, tipos de veículo, placas, motoristas e turnos. As abas numeradas abaixo ficam no modo avançado.</li>
           <li><b>Funções Objetivo Selecionáveis:</b> Maximizar Lucro Líquido, Minimizar Custo Total, Minimizar Distância Total, Minimizar Tempo de Condução, Minimizar Tempo de Jornada Total, Minimizar Número de Veículos e Minimizar Maior Rota (Balanceamento / Makespan).</li>
           <li><b>0. Console & Multilíngue:</b> 8 métodos de distância, 3 de duração, retorno ao depósito (Open, Closed, Multi-Trip), janelas de tempo (Hard/Soft), Backhauls, Warm Start e limite de CPU.</li>
           <li><b>1. Locais:</b> Múltiplos depósitos e clientes com janelas de tempo, tempo de serviço, coleta, entrega, lucro, obrigatoriedade de visita, geocodificação Nominatim (OSM) e ordenação alfabética.</li>
@@ -1078,6 +1162,7 @@
     function updateDirtyBanner() {
       const banner = document.getElementById("dirty-banner");
       const text = document.getElementById("dirty-text");
+      if (!isAdvanced()) { banner.classList.add("hidden"); return; }
       if (STATE.settings.distances_dirty === "1") {
         banner.classList.remove("hidden");
         text.textContent = "Aviso: locais ou parâmetros de distância foram alterados. Recalcule as distâncias antes de executar o solver.";
@@ -1099,6 +1184,7 @@
         btn.classList.toggle("border-transparent", !active);
         btn.classList.toggle("text-slate-500", !active);
       });
+      if (tabName === "routing" && rtMap) setTimeout(() => rtMap.invalidateSize(), 150);
       if (tabName === "viz") {
         renderVisualization();
         if (map) setTimeout(() => map.invalidateSize(), 150);
@@ -1855,7 +1941,7 @@
     const jsonOpts = (method, payload) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
 
     async function opsRefresh() {
-      const dateInputs = ["ord-date", "rt-date", "ord-upload-date"];
+      const dateInputs = ["ord-date", "ord-upload-date"];
       dateInputs.forEach(id => { const el = document.getElementById(id); if (!el.value) el.value = todayISO(); });
       const [sh, dr, ve] = await Promise.all([
         api("/api/ops/shifts"), api("/api/ops/drivers"), api("/api/ops/vehicles")
@@ -1863,7 +1949,8 @@
       OPS.shifts = sh.shifts; OPS.drivers = dr.drivers; OPS.vehicles = ve.vehicles;
       renderShiftSelects();
       renderFleet();
-      await Promise.all([refreshOrders(), refreshRoutingContext(), refreshPlans()]);
+      renderDepots();
+      await Promise.all([refreshOrders(), refreshRouting(), refreshPlans()]);
     }
 
     function shiftOptions(emptyLabel) {
@@ -1880,7 +1967,6 @@
       set("fv-shift", shiftOptions("Todos os turnos"));
       const rt = document.getElementById("rt-shift");
       if (!rt.value && OPS.shifts.length && !rt.dataset.touched) rt.value = OPS.shifts[0].id;
-      rt.onchange = () => { rt.dataset.touched = "1"; };
       set("fv-type", `<option value="">Selecione...</option>` + STATE.vehicle_types.map(v => `<option value="${v.id}">${esc(v.name)} (cap. ${v.capacity})</option>`).join(""));
       set("fv-driver", `<option value="">Sem motorista</option>` + OPS.drivers.filter(d => d.active).map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join(""));
     }
@@ -2066,59 +2152,6 @@
       try {
         await api(`/api/ops/orders/${encodeURIComponent(number)}`, { method: "DELETE" });
         await refreshOrders();
-      } catch (err) { alert(err.message); }
-    }
-
-    // ---------- Roteirização ----------
-    async function refreshRoutingContext() {
-      const ctx = await api("/api/ops/routing/context");
-      OPS.context = ctx;
-      const el = document.getElementById("routing-context");
-      if (!ctx.planning_date) {
-        el.innerHTML = `<span class="text-slate-500">Nenhum lote carregado. Escolha a data e o turno e clique em <b>Carregar órfãos</b>.</span>`;
-        return;
-      }
-      const shift = ctx.shift ? `${esc(ctx.shift.name)} (${minsToHHMM(ctx.shift.start_time)}–${minsToHHMM(ctx.shift.end_time)})` : "dia inteiro";
-      const multi = ctx.return_to_depot === "Yes - may do so multiple times";
-      el.innerHTML = `Lote carregado: <b>${fmtDate(ctx.planning_date)}</b> · turno <b>${shift}</b> · <b>${ctx.loaded_pending}</b> órfão(s) de ${ctx.loaded_orders} pedido(s) na planilha.
-        <br>${multi ? "Várias viagens por veículo habilitadas." : "<span class='text-amber-700'>Uma viagem por veículo (Console → retorno ao depósito).</span>"}
-        ${ctx.has_new_solution ? " <span class='text-emerald-700 font-semibold'>Há uma solução nova pronta para confirmar.</span>" : ""}`;
-    }
-
-    async function loadOrdersForRouting() {
-      const payload = {
-        date: document.getElementById("rt-date").value,
-        shift_id: document.getElementById("rt-shift").value || null,
-        include_overdue: document.getElementById("rt-overdue").checked,
-        multi_trip: document.getElementById("rt-multitrip").checked,
-        geocode: document.getElementById("rt-geocode").checked
-      };
-      if (!confirm("Os clientes atuais da aba 1. Locais serão substituídos pelos pedidos órfãos selecionados. Continuar?")) return;
-      const el = document.getElementById("routing-context");
-      el.innerHTML = "Carregando pedidos e calculando distâncias...";
-      try {
-        const r = await api("/api/ops/routing/load", jsonOpts("POST", payload));
-        logMsg(`Lote carregado: ${r.loaded} pedido(s) (${r.date}${r.shift ? " / " + r.shift : ""}), carga total ${r.total_delivery_amount}.`);
-        if (r.warnings.length) alert(r.warnings.join("\n"));
-        if (!r.loaded) alert("Nenhum pedido órfão encontrado para essa data/turno.");
-        await bootstrap();
-      } catch (err) {
-        alert(err.message);
-        await refreshRoutingContext();
-      }
-    }
-
-    async function commitPlan() {
-      try {
-        const r = await api("/api/ops/routing/commit", { method: "POST" });
-        const p = r.plan;
-        let msg = `Plano #${p.id} confirmado: ${p.orders_routed} pedido(s) em ${p.vehicles_used} veículo(s) / ${p.trips} viagem(ns).`;
-        if (r.orphans.length) msg += `\n\n${r.orphans.length} pedido(s) continuam órfãos: ${r.orphans.slice(0, 15).join(", ")}${r.orphans.length > 15 ? "..." : ""}`;
-        alert(msg);
-        logMsg(msg.replace(/\n+/g, " "));
-        await bootstrap();
-        await openPlan(p.id);
-        showTab("plans");
       } catch (err) { alert(err.message); }
     }
 
@@ -2310,6 +2343,396 @@
       document.getElementById("sh-active").checked = !!x.active;
     }
 
+    // ---------- Modo avançado (abas técnicas da planilha original) ----------
+    function isAdvanced() {
+      try { return localStorage.getItem("vrp_advanced") === "1"; } catch (e) { return false; }
+    }
+
+    function applyAdvancedMode() {
+      const adv = isAdvanced();
+      document.getElementById("adv-nav").classList.toggle("hidden", !adv);
+      document.getElementById("adv-ribbon").classList.toggle("hidden", !adv);
+      document.getElementById("adv-toggle").textContent = adv ? "Ocultar modo avançado" : "Modo avançado";
+      updateDirtyBanner();
+    }
+
+    function toggleAdvanced() {
+      const adv = !isAdvanced();
+      try { localStorage.setItem("vrp_advanced", adv ? "1" : "0"); } catch (e) {}
+      applyAdvancedMode();
+      const current = document.querySelector(".tab-panel:not(.hidden)");
+      if (!adv && current && !["tab-routing", "tab-orders", "tab-plans", "tab-fleet"].includes(current.id)) showTab("routing");
+    }
+
+    // ---------- Depósitos ----------
+    function renderDepots() {
+      const depots = STATE.locations.filter(l => l.is_depot === 1);
+      document.getElementById("depots-tbody").innerHTML = depots.length ? depots.map(d => `
+        <tr>
+          <td class="p-2"><div class="font-semibold">${esc(d.name)}</div><div class="text-slate-500">${esc(d.address)}</div></td>
+          <td class="p-2 font-mono">${Number(d.latitude).toFixed(5)}, ${Number(d.longitude).toFixed(5)}</td>
+          <td class="p-2 font-mono">${minsToHHMM(d.tw_start)}–${minsToHHMM(d.tw_end)}</td>
+          <td class="p-2">${d.service_time} min</td>
+          <td class="p-2 text-right space-x-2">
+            <button onclick="editDepot(${d.id})" class="text-sky-700 hover:underline">Editar</button>
+            <button onclick="deleteDepot(${d.id})" class="text-rose-600 hover:underline">Excluir</button>
+          </td>
+        </tr>`).join("") : `<tr><td colspan="5" class="p-3 text-center text-rose-600 font-semibold">Cadastre ao menos um depósito para roteirizar.</td></tr>`;
+    }
+
+    function editDepot(id) {
+      const d = STATE.locations.find(l => l.id === id);
+      if (!d) return;
+      const set = (k, v) => { document.getElementById(k).value = v ?? ""; };
+      set("dp-id", d.id); set("dp-name", d.name); set("dp-address", d.address);
+      set("dp-lat", d.latitude); set("dp-lng", d.longitude);
+      set("dp-open", minsToHHMM(d.tw_start)); set("dp-close", minsToHHMM(d.tw_end)); set("dp-reload", d.service_time);
+    }
+
+    async function saveDepot(e) {
+      e.preventDefault();
+      const id = document.getElementById("dp-id").value;
+      const v = k => document.getElementById(k).value;
+      const payload = {
+        name: v("dp-name"), address: v("dp-address"), latitude: v("dp-lat"), longitude: v("dp-lng"),
+        tw_start: hhmmToMins(v("dp-open")), tw_end: hhmmToMins(v("dp-close")), service_time: v("dp-reload") || 0,
+        delivery_amount: 0, pickup_amount: 0, profit: 0, is_depot: true
+      };
+      await fetch(id ? `/api/locations/${id}` : "/api/locations", jsonOpts(id ? "PUT" : "POST", payload));
+      clearForm("dp");
+      await bootstrap();
+    }
+
+    async function deleteDepot(id) {
+      if (!confirm("Excluir este depósito? Tipos de veículo que saem dele passam a usar o primeiro depósito cadastrado.")) return;
+      await fetch(`/api/locations/${id}`, { method: "DELETE" });
+      await bootstrap();
+    }
+
+    // ---------- Roteirização guiada ----------
+    let rtMap = null;
+    let rtLayer = null;
+    let rtBusy = false;
+    let rtInitialized = false;
+
+    function rememberRoutingPrefs() {
+      try {
+        localStorage.setItem("vrp_rt_objective", document.getElementById("rt-objective").value);
+        localStorage.setItem("vrp_rt_time", document.getElementById("rt-time").value);
+      } catch (e) {}
+    }
+
+    function restoreRoutingPrefs() {
+      try {
+        const o = localStorage.getItem("vrp_rt_objective");
+        const t = localStorage.getItem("vrp_rt_time");
+        if (o) document.getElementById("rt-objective").value = o;
+        if (t) document.getElementById("rt-time").value = t;
+      } catch (e) {}
+    }
+
+    function renderSteps(active) {
+      const steps = ["Conferir pedidos e frota", "Roteirizar", "Revisar e confirmar"];
+      document.getElementById("rt-steps").innerHTML = steps.map((label, i) => {
+        const n = i + 1;
+        const cls = n < active ? "bg-emerald-100 text-emerald-800" : n === active ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-500";
+        return `<li class="px-3 py-1.5 rounded-full font-semibold ${cls}">${n < active ? "✓" : n}. ${label}</li>`;
+      }).join('<li class="text-slate-300 py-1.5">→</li>');
+    }
+
+    function selectedShiftId() {
+      return document.getElementById("rt-shift").value || "";
+    }
+
+    async function refreshRouting() {
+      const dateEl = document.getElementById("rt-date");
+      const review = await api("/api/ops/routing/review");
+      OPS.review = review;
+      // Na primeira abertura, se houver resultado pendente, posiciona a tela nele
+      if (!rtInitialized) {
+        rtInitialized = true;
+        restoreRoutingPrefs();
+        if (review.pending) {
+          dateEl.value = review.planning_date;
+          document.getElementById("rt-shift").value = review.shift ? review.shift.id : "";
+        }
+      }
+      if (!dateEl.value) dateEl.value = todayISO();
+      await refreshRoutingPreview();
+      renderRoutingResult();
+    }
+
+    function reviewMatchesSelection() {
+      const r = OPS.review;
+      if (!r || !r.pending) return false;
+      const sid = r.shift ? String(r.shift.id) : "";
+      return r.planning_date === document.getElementById("rt-date").value && sid === selectedShiftId();
+    }
+
+    async function onRoutingSelectionChange() {
+      document.getElementById("rt-shift").dataset.touched = "1";
+      await refreshRoutingPreview();
+      renderRoutingResult();
+    }
+
+    async function refreshRoutingPreview() {
+      const date = document.getElementById("rt-date").value;
+      const params = new URLSearchParams({ date, shift_id: selectedShiftId(), include_overdue: document.getElementById("rt-overdue").checked ? "1" : "0" });
+      const el = document.getElementById("rt-preview");
+      let p;
+      try { p = await api(`/api/ops/routing/preview?${params}`); }
+      catch (err) { el.innerHTML = `<p class="text-rose-700">${esc(err.message)}</p>`; return; }
+      OPS.preview = p;
+
+      const banner = document.getElementById("rt-pending-banner");
+      const r = OPS.review;
+      if (r && r.pending && !reviewMatchesSelection()) {
+        banner.classList.remove("hidden");
+        banner.innerHTML = `Há um resultado <b>não confirmado</b> para ${fmtDate(r.planning_date)} · ${r.shift ? esc(r.shift.name) : "dia inteiro"}.
+          <button onclick="goToPendingReview()" class="underline font-semibold ml-1">Ver resultado</button>`;
+      } else {
+        banner.classList.add("hidden");
+      }
+
+      const tile = (label, value, sub, tone = "") => `
+        <div class="rounded border p-3 ${tone}">
+          <div class="text-slate-500 font-semibold">${label}</div>
+          <div class="text-xl font-bold mt-1">${value}</div>
+          <div class="text-slate-500 mt-0.5">${sub || "&nbsp;"}</div>
+        </div>`;
+      const fleetChips = p.fleet.map(f => f.registered
+        ? f.units.map(u => `<span class="px-2 py-0.5 rounded bg-slate-100"><b class="font-mono">${esc(u.plate)}</b>${u.driver_name ? " · " + esc(u.driver_name) : ""} <span class="text-slate-500">(${esc(f.vehicle_type)}, cap. ${f.capacity})</span></span>`).join("")
+        : `<span class="px-2 py-0.5 rounded bg-slate-100">${f.count}× ${esc(f.vehicle_type)} <span class="text-slate-500">(cap. ${f.capacity}, sem placas cadastradas)</span></span>`
+      ).join("") || `<span class="text-rose-600 font-semibold">Nenhum veículo disponível neste turno.</span>`;
+
+      const multi = document.getElementById("rt-multitrip").checked;
+      let capacityNote = "";
+      if (p.rounds_needed !== null && p.rounds_needed > 1) {
+        capacityNote = multi
+          ? `≈ ${p.rounds_needed} viagens por veículo`
+          : `<span class="text-rose-600 font-semibold">Excede uma viagem por veículo</span>`;
+      } else if (p.rounds_needed !== null) {
+        capacityNote = "Cabe em uma viagem por veículo";
+      }
+
+      const canRun = !p.blockers.length && !rtBusy;
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2 mb-3">
+          <h2 class="text-sm font-bold">1. Conferência — ${fmtDate(p.date)} · ${p.shift ? `${esc(p.shift.name)} (${minsToHHMM(p.shift.start_time)}–${minsToHHMM(p.shift.end_time)})` : "dia inteiro"}</h2>
+          <button onclick="refreshRoutingPreview()" class="text-sky-700 hover:underline">Atualizar</button>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          ${tile("Pedidos a roteirizar", p.orders, `${p.orders_today} do dia${p.orders_overdue ? ` · <span class="text-rose-600 font-semibold">${p.orders_overdue} atrasado(s)</span>` : ""}`)}
+          ${tile("Carga total", p.total_load, `capacidade da frota por viagem: ${p.capacity_per_round}`)}
+          ${tile("Veículos disponíveis", p.vehicles, capacityNote)}
+          ${tile("Endereços sem coordenadas", p.to_geocode + p.without_address,
+                 p.without_address ? `<span class="text-rose-600">${p.without_address} sem endereço</span>` : (p.to_geocode ? "serão localizados ao roteirizar" : "tudo localizado"),
+                 p.without_address ? "border-rose-200 bg-rose-50" : "")}
+        </div>
+        <div class="mt-3"><div class="font-semibold mb-1">Frota do turno</div><div class="flex flex-wrap gap-1.5">${fleetChips}</div></div>
+        ${p.blockers.length ? `<div class="mt-3 rounded border border-rose-200 bg-rose-50 text-rose-800 p-2"><b>Não é possível roteirizar:</b><ul class="list-disc pl-4">${p.blockers.map(b => `<li>${esc(b)}</li>`).join("")}</ul></div>` : ""}
+        ${p.warnings.length ? `<div class="mt-3 rounded border border-amber-200 bg-amber-50 text-amber-900 p-2"><b>Atenção:</b><ul class="list-disc pl-4">${p.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+        ${p.existing_plans ? `<p class="mt-3 text-slate-600">Já existe(m) ${p.existing_plans} plano(s) confirmado(s) para esta data/turno. Serão roteirizados apenas os pedidos que ainda estão órfãos, e os veículos são considerados livres desde o início do turno: confira a sobreposição com o plano anterior ou desfaça-o em Planos de Rota e roteirize tudo junto.</p>` : ""}
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+          <button onclick="runRouting()" ${canRun ? "" : "disabled"} class="bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white px-5 py-2 rounded font-semibold shadow">
+            2. Roteirizar ${p.orders} pedido(s)
+          </button>
+          <span class="text-slate-500">Pedidos que não couberem continuam órfãos para o próximo turno.</span>
+        </div>`;
+      updateSteps();
+    }
+
+    function updateSteps() {
+      if (rtBusy) return renderSteps(2);
+      renderSteps(reviewMatchesSelection() ? 3 : 1);
+    }
+
+    function goToPendingReview() {
+      const r = OPS.review;
+      document.getElementById("rt-date").value = r.planning_date;
+      document.getElementById("rt-shift").value = r.shift ? r.shift.id : "";
+      onRoutingSelectionChange();
+    }
+
+    function setRoutingProgress(label, pct, stats = "") {
+      document.getElementById("rt-progress").classList.remove("hidden");
+      document.getElementById("rt-progress-label").textContent = label;
+      document.getElementById("rt-progress-fill").style.width = `${Math.max(5, pct)}%`;
+      document.getElementById("rt-progress-stats").textContent = stats;
+    }
+
+    async function runRouting() {
+      const p = OPS.preview;
+      if (!p || p.blockers.length || rtBusy) return;
+      if (p.manual_customers > 0 && !confirm(`A aba avançada "1. Locais" tem ${p.manual_customers} cliente(s) cadastrados manualmente, que serão substituídos pelos pedidos. Continuar?`)) return;
+      rtBusy = true;
+      updateSteps();
+      document.getElementById("rt-result").classList.add("hidden");
+      refreshRoutingPreview();
+      const geocodeNote = p.to_geocode && document.getElementById("rt-geocode").checked ? ` e localizando ${p.to_geocode} endereço(s)` : "";
+      setRoutingProgress(`Preparando ${p.orders} pedido(s)${geocodeNote}...`, 5);
+      let poll = null;
+      try {
+        await api("/api/ops/routing/load", jsonOpts("POST", {
+          date: document.getElementById("rt-date").value,
+          shift_id: selectedShiftId() || null,
+          include_overdue: document.getElementById("rt-overdue").checked,
+          multi_trip: document.getElementById("rt-multitrip").checked,
+          geocode: document.getElementById("rt-geocode").checked
+        }));
+        const seconds = Number(document.getElementById("rt-time").value);
+        setRoutingProgress("Otimizando rotas...", 10);
+        poll = setInterval(async () => {
+          try {
+            const st = await (await fetch("/api/solver/status")).json();
+            setRoutingProgress("Otimizando rotas...", st.percent, `${st.iterations} iterações`);
+          } catch (e) {}
+        }, 700);
+        const sol = await api("/api/solve", jsonOpts("POST", {
+          mode: "internal", objective: document.getElementById("rt-objective").value,
+          cpu_time_limit: seconds, warm_start: "No"
+        }));
+        logMsg(`Roteirização: ${sol.objective_label} = ${sol.objective_display} (${sol.iterations} it.)`);
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        if (poll) clearInterval(poll);
+        rtBusy = false;
+        document.getElementById("rt-progress").classList.add("hidden");
+        await bootstrap();
+        document.getElementById("rt-result").scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+
+    function renderRoutingResult() {
+      const el = document.getElementById("rt-result");
+      const r = OPS.review;
+      if (OPS.lastCommitted && !reviewMatchesSelection()) {
+        const c = OPS.lastCommitted;
+        el.classList.remove("hidden");
+        el.innerHTML = `
+          <div class="rounded border border-emerald-200 bg-emerald-50 p-3 space-y-2">
+            <div class="text-sm font-bold text-emerald-800">Plano #${c.plan.id} confirmado</div>
+            <div>${c.plan.orders_routed} pedido(s) em ${c.plan.vehicles_used} veículo(s) e ${c.plan.trips} viagem(ns). Cada pedido agora tem placa, motorista, viagem e horário previsto.</div>
+            ${c.orphans.length ? `<div class="text-amber-800">${c.orphans.length} pedido(s) continuam órfãos: ${c.orphans.slice(0, 20).map(esc).join(", ")}${c.orphans.length > 20 ? "..." : ""}</div>` : ""}
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button onclick="openPlan(${c.plan.id}); showTab('plans')" class="bg-slate-900 text-white px-3 py-1.5 rounded font-semibold">Ver plano</button>
+              <a href="/api/ops/plans/${c.plan.id}/export.xlsx" class="bg-emerald-600 text-white px-3 py-1.5 rounded font-semibold">Exportar Excel para os motoristas</a>
+              <button onclick="OPS.lastCommitted = null; renderRoutingResult()" class="border px-3 py-1.5 rounded">Fechar</button>
+            </div>
+          </div>`;
+        return;
+      }
+      if (!reviewMatchesSelection()) {
+        el.classList.add("hidden");
+        updateSteps();
+        return;
+      }
+      el.classList.remove("hidden");
+      const chip = (label, value, cls = "bg-slate-100") => `<span class="px-2.5 py-1 rounded-full font-semibold ${cls}">${label}: ${value}</span>`;
+      const vehiclesHtml = r.vehicles.map((v, i) => `
+        <div class="border rounded">
+          <div class="px-3 py-2 bg-slate-50 border-b flex flex-wrap items-center gap-2">
+            <span class="inline-block w-3 h-3 rounded-full" style="background:${COLORS[i % COLORS.length]}"></span>
+            <b class="font-mono">${esc(v.plate || v.vehicle_label)}</b>${v.driver_name ? ` · ${esc(v.driver_name)}` : ""}
+            <span class="text-slate-500">${esc(v.vehicle_type || "")}</span>
+            <span class="ml-auto text-slate-600">Sai ${v.start} · volta ${v.end} · ${v.trips.length} viagem(ns) · ${v.distance} km</span>
+          </div>
+          ${v.trips.map(t => `
+            <div class="px-3 py-2 border-t first:border-t-0">
+              <div class="font-semibold text-slate-600 mb-1">Viagem ${t.trip_number} · ${t.stops.length} entrega(s) · carga ${t.load}${v.capacity ? ` de ${v.capacity}` : ""}</div>
+              <table class="w-full table-fixed">
+                ${t.stops.map(s => `<tr class="border-t">
+                  <td class="py-1 w-8 text-slate-500">${s.sequence}</td>
+                  <td class="py-1 w-14 font-mono">${s.eta}</td>
+                  <td class="py-1 w-24 font-mono font-semibold truncate">${esc(s.order_number)}</td>
+                  <td class="py-1 pr-2 truncate">${esc(s.customer_name)} <span class="text-slate-500">${esc(s.address)}</span></td>
+                  <td class="py-1 w-12 text-right">${s.delivery_amount}</td>
+                </tr>`).join("")}
+              </table>
+            </div>`).join("")}
+        </div>`).join("");
+
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2 border-b pb-2">
+          <h2 class="text-sm font-bold">3. Resultado — revise e confirme</h2>
+          <span class="text-slate-500">${esc(r.objective_label || "")}</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          ${chip("Roteirizados", r.orders_routed, "bg-sky-100 text-sky-800")}
+          ${chip("Ficarão órfãos", r.orphans.length, r.orphans.length ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800")}
+          ${chip("Veículos", r.vehicles_used)}
+          ${chip("Viagens", r.trips)}
+          ${chip("Distância", r.total_distance + " km")}
+          ${chip("Custo", "R$ " + Number(r.total_cost).toFixed(2))}
+        </div>
+        ${r.warnings.length ? `<div class="rounded border border-amber-200 bg-amber-50 text-amber-900 p-2"><b>Alertas:</b><ul class="list-disc pl-4">${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+        <div class="grid lg:grid-cols-2 gap-3">
+          <div class="space-y-3 lg:max-h-[620px] lg:overflow-y-auto pr-1">${vehiclesHtml || "<p class='text-slate-500'>Nenhum pedido foi roteirizado.</p>"}</div>
+          <div class="space-y-3">
+            <div id="rt-map" class="h-80 lg:h-[420px] rounded border"></div>
+            ${r.orphans.length ? `
+              <div class="rounded border border-amber-200">
+                <div class="px-3 py-2 bg-amber-50 font-semibold text-amber-900">Continuarão órfãos (${r.orphans.length})</div>
+                <table class="w-full">${r.orphans.map(o => `<tr class="border-t"><td class="px-3 py-1 font-mono font-semibold">${esc(o.order_number)}</td><td class="py-1">${esc(o.customer_name)}</td><td class="py-1 text-slate-500">${esc(o.reason)}</td></tr>`).join("")}</table>
+              </div>` : ""}
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 pt-2 border-t">
+          <button onclick="confirmRouting()" class="bg-slate-900 hover:bg-slate-800 text-white px-5 py-2 rounded font-semibold shadow">Confirmar plano</button>
+          <button onclick="runRouting()" class="border px-4 py-2 rounded font-semibold hover:bg-slate-50">Roteirizar novamente</button>
+          <button onclick="discardRouting()" class="text-rose-700 px-3 py-2 hover:underline">Descartar resultado</button>
+          <span class="text-slate-500">Ao confirmar, os pedidos recebem placa, motorista, viagem e horário previsto.</span>
+        </div>`;
+      updateSteps();
+      drawRoutingMap(r);
+    }
+
+    function drawRoutingMap(r) {
+      if (typeof L === "undefined") {
+        document.getElementById("rt-map").innerHTML = `<div class="h-full flex items-center justify-center text-slate-500">Mapa indisponível (sem acesso à internet).</div>`;
+        return;
+      }
+      if (rtMap) { rtMap.remove(); rtMap = null; }
+      rtMap = L.map("rt-map");
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(rtMap);
+      rtLayer = L.layerGroup().addTo(rtMap);
+      const bounds = [];
+      r.vehicles.forEach((v, i) => {
+        const color = COLORS[i % COLORS.length];
+        L.polyline(v.path, { color, weight: 3, opacity: 0.8 }).addTo(rtLayer);
+        v.trips.forEach(t => t.stops.forEach(s => {
+          bounds.push([s.lat, s.lng]);
+          L.circleMarker([s.lat, s.lng], { radius: 5, color, fillColor: color, fillOpacity: 0.9, weight: 1 })
+            .bindTooltip(`${esc(v.plate || v.vehicle_label)} · viagem ${t.trip_number} · ${s.sequence}º<br>${esc(s.order_number)} — ${esc(s.customer_name)}<br>ETA ${s.eta}`)
+            .addTo(rtLayer);
+        }));
+      });
+      r.depots.forEach(d => {
+        bounds.push([d.lat, d.lng]);
+        L.marker([d.lat, d.lng]).bindTooltip(esc(d.name)).addTo(rtLayer);
+      });
+      if (bounds.length) rtMap.fitBounds(bounds, { padding: [20, 20] });
+      else rtMap.setView([-30.0346, -51.2177], 12);
+      setTimeout(() => rtMap && rtMap.invalidateSize(), 100);
+    }
+
+    async function confirmRouting() {
+      try {
+        const res = await api("/api/ops/routing/commit", { method: "POST" });
+        OPS.lastCommitted = res;
+        logMsg(`Plano #${res.plan.id} confirmado: ${res.plan.orders_routed} pedido(s).`);
+        await bootstrap();
+      } catch (err) { alert(err.message); }
+    }
+
+    async function discardRouting() {
+      if (!confirm("Descartar este resultado? Os pedidos continuam órfãos.")) return;
+      await api("/api/ops/routing/discard", { method: "POST" });
+      await bootstrap();
+    }
+
+    applyAdvancedMode();
     bootstrap();
   </script>
 </body>
